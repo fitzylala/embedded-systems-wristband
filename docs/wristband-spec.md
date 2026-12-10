@@ -142,7 +142,9 @@ The conductor is the real-time master clock: it sends a beacon every 100 ms and 
 | Show sequencer | 8 | Periodic, 20 ms, plus `cmd_queue` | 1 | Steps the show timeline (stored default or host-driven) and turns each step into a cue with a target time |
 | Telemetry collector | 4 | Event: back-channel replies from wristbands | 1 | Gathers wristband status replies and forwards them to the host link |
 | Host link | 2 | USB serial input, plus 1 s status | 0 | Parses JSON commands into `cmd_queue`; sends acks, status and wristband data out; tracks host heartbeat |
-| MQTT reporter (optional) | 1 | Periodic, 5 s | 0 | Publishes crowd telemetry to the course broker; buffers while offline |
+| MQTT reporter (stretch, not in v1) | 1 | Periodic, 5 s | 0 | Publishes crowd telemetry to the course broker; buffers while offline |
+
+**MQTT is a stretch goal, not part of version 1.** Version 1 keeps the conductor off Wi-Fi networks entirely, so ESP-NOW runs on our own fixed channel. If the MQTT reporter is added later, the conductor must join the access point, and the radio then follows the AP's channel: every wristband must use that same channel, a router that changes channel silences the beacons, and Wi-Fi traffic shares radio time with them. Re-run the frame-timing and sync-skew measurements after adding it.
 
 **ISR**
 
@@ -249,7 +251,7 @@ The design meets all seven mandatory requirements, and the sync skew measurement
 1. **Frame regularity:** IO4 toggles every render frame; the analyser should show an edge every 20 ms with low jitter.
 2. **Sync skew:** IO4 on two wristbands on two analyser channels while a cue plays; measure the gap between their edges.
 3. **Overload test:** turn on the load generator over serial and show frame timing on IO4 is unchanged.
-4. **Network stress:** unplug the host, power-cycle the conductor, and (if MQTT is used) drop Wi-Fi; render frames stay on time throughout.
+4. **Network stress:** unplug the host, power-cycle the conductor, and (if the MQTT stretch goal is built) drop Wi-Fi; render frames stay on time throughout.
 5. **Run-time stats:** `vTaskGetRunTimeStats()` output for CPU load per task, and `uxTaskGetStackHighWaterMark()` to justify stack sizes.
 6. **Resource summary:** flash and RAM from `idf.py size` for the one-slide summary.
 
@@ -272,7 +274,7 @@ The design meets all seven mandatory requirements, and the sync skew measurement
 | --- | --- | --- |
 | Innovation and creativity | 25% | Original concept, crowd-as-screen ripple, RSSI presence, sampled back-channel, comparison with IR |
 | Real-time implementation | 20% | Scheduled cues, sync skew traces, overload test, core pinning |
-| Inter-task comms, host protocol, cloud | 15% | Two purpose-chosen protocols, back-channel, optional MQTT telemetry |
+| Inter-task comms, host protocol, cloud | 15% | Two purpose-chosen protocols, back-channel, MQTT telemetry from the conductor as a stretch goal |
 | Project demonstration | 15% | Visual sync and ripple, walk-out demo, host unplug test |
 | Code structure and quality | 15% | One firmware with role switch, modules per concern, comments |
 | Planning and design | 10% | This spec, calibration data, justified priorities |
