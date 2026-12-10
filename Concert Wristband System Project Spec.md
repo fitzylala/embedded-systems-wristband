@@ -50,13 +50,14 @@ Alternatives considered: infrared from a stage transmitter (closest to some comm
 
 ## Hardware and wiring
 
-Every board uses the same circuit: three PWM-driven LEDs (red, green, blue) acting as one RGB LED, plus a debug pin for the logic analyser. The conductor needs no extra wiring beyond USB.
+Each wristband has one of two LED types: three PWM-driven LEDs (red, green, blue) acting as one RGB LED, or a DFRobot Gravity Digital RGB LED module (addressable, WS2812-type). A team can mix both types. Every board also has a debug pin for the logic analyser. The conductor needs no extra wiring beyond USB.
 
 | Item | Qty | Purpose |
 | --- | --- | --- |
 | Firebeetle ESP32 (V4.0) | 4 (minimum 3) | 1 conductor + 2-3 wristbands |
-| 5 mm LEDs: red, green, blue | 3 per wristband | Actuator; mixed into any colour with PWM |
-| Resistors, 220 Ω | 3+ per wristband | Current limiting; 2-3 in parallel for green and blue |
+| 5 mm LEDs: red, green, blue | 3 per discrete-LED wristband | Actuator; mixed into any colour with PWM |
+| Resistors, 220 Ω | 3+ per discrete-LED wristband | Current limiting; 2-3 in parallel for green and blue |
+| DFRobot Gravity Digital RGB LED module (V1.0) | 1 per module wristband | Actuator, alternative to the discrete LEDs; one data pin, colour sent as 24-bit values |
 | Breadboard, F-to-M and M-to-M jumpers | 1 set per board | From the Arduino kit |
 | Micro-USB cable | 1 per board | Flash, power, serial to laptop |
 | LiPo battery or USB power bank | 1-2 | Untethered wristband for the walk-out demo |
@@ -67,9 +68,10 @@ Every board uses the same circuit: three PWM-driven LEDs (red, green, blue) acti
 
 | Firebeetle pin | Wire colour | Connects to |
 | --- | --- | --- |
-| IO25 / D2 | Orange | 220 Ω → red LED → GND |
-| IO26 / D3 | Green | \~110 Ω (2 × 220 Ω in parallel) → green LED → GND |
-| IO27 / D4 | Blue | \~73-110 Ω (2-3 × 220 Ω in parallel) → blue LED → GND |
+| IO25 / D2 | Orange | Discrete: 220 Ω → red LED → GND. Module: module data (signal) pin |
+| IO26 / D3 | Green | Discrete only: \~110 Ω (2 × 220 Ω in parallel) → green LED → GND |
+| IO27 / D4 | Blue | Discrete only: \~73-110 Ω (2-3 × 220 Ω in parallel) → blue LED → GND |
+| 3V3 | Red | Module only: module VCC |
 | DO / IO4 | Yellow or white | Debug/timing pin → logic analyser |
 | GND | Black | Breadboard − rail, analyser ground |
 
@@ -79,6 +81,22 @@ Every board uses the same circuit: three PWM-driven LEDs (red, green, blue) acti
 - Every ground jumper goes into the same column of the same rail.
 - Never use IO1/TXD or IO3/RXD (USB serial), strapping pins IO0, IO2, IO5, IO12, IO15, flash pins IO6-IO11, or input-only IO34-IO39.
 - Blue and green LEDs need about 3 V, so they run dim at 220 Ω from a 3.3 V pin; parallel resistors fix this. Colour balance is finished in software with per-channel gain.
+- The module's data line reuses IO25, so both board types use the same pin map and no extra GPIO is needed. Confirm on the DFRobot wiki that the module runs from 3.3 V supply and logic before wiring.
+
+**LED backends**
+
+The `leds` component has one interface (`leds_init()`, `leds_set_rgb(r, g, b)`, `leds_off()`) with two backends behind it. The rest of the firmware never knows which LED type a board has.
+
+| Backend | Driver | Pins | Colour correction |
+| --- | --- | --- | --- |
+| Discrete (default) | LEDC PWM, 3 channels | IO25, IO26, IO27 | Per-channel gain for dim green and blue |
+| Addressable module | RMT via Espressif's `led_strip` component | IO25 | Own gain and brightness limit (the module is much brighter) |
+
+- Both drivers are built into the one firmware image; LEDC and RMT are separate peripherals, so they do not conflict.
+- Each board's LED type is stored in NVS (`led_type`) and set over serial, the same way as its section. `leds_init()` reads it once at boot and defaults to discrete if it is unset.
+- Cues carry logical colours; each backend applies its own correction so a ripple looks the same across mixed boards. Tune both against each other side by side.
+- Only the render task updates the LEDs. An update to the module is a timed transfer, not a duty-cycle write, so it must not be called from an ISR.
+- Test cues on at least one board of each type before the demo.
 
 ## Wristband firmware
 
@@ -91,7 +109,7 @@ The wristband runs four application tasks plus an optional load generator, one h
 | Render | 10 | Periodic, 20 ms (`vTaskDelayUntil`) | 1 | 3072 B | Draws each LED frame; starts cues when the synced clock reaches their time; obeys presence state; toggles debug pin IO4 |
 | Radio / sync | 8 | Event: `rx_queue` | 1 | 4096 B | Decodes packets; beacons update the clock offset and RSSI mailbox; cues are de-duplicated and queued for render |
 | Presence | 6 | Event: task notification from timer ISR, every 100 ms | 1 | 2048 B | Smooths RSSI, counts missed beacons, runs the IN / LEAVING / OUT state machine |
-| Status / config | 2 | Periodic, 1 s, plus serial commands | 0 or 1 | 4096 B | Commands in (set section/seat in NVS, query status, toggle load); status out (RSSI, offset, missed frames, state) |
+| Status / config | 2 | Periodic, 1 s, plus serial commands | 0 or 1 | 4096 B | Commands in (set section/seat and LED type in NVS, query status, toggle load); status out (RSSI, offset, missed frames, state) |
 | Load generator (test only) | 1 | Toggled by serial command | 1 | 2048 B | Burns CPU to prove render deadlines still hold under overload |
 
 ESP-IDF's own Wi-Fi task runs at priority 23 on core 0. Pinning our real-time tasks to core 1 leaves the radio stack on core 0 (the spec's stretch goal).
@@ -132,7 +150,7 @@ A second `gptimer` alarm fires every 100 ms and notifies the broadcaster. Beacon
 
 **Role selection**
 
-Conductor and wristband are one firmware. The role is chosen at build time (Kconfig option) or at boot from a strap pin, so any board plugged into the laptop can be the conductor.
+Conductor and wristband are one firmware. The role is chosen at build time (Kconfig option) or at boot from a strap pin, so any board plugged into the laptop can be the conductor. The LED type is a separate per-board setting in NVS (see LED backends), so boards with either LED type still run the same image.
 
 ## Synchronisation and presence sensing
 
@@ -243,7 +261,7 @@ The design meets all seven mandatory requirements, and the sync skew measurement
 | 2 | ISR deferring to a task | `gptimer` ISRs on both boards wake tasks with `vTaskNotifyGiveFromISR()` |
 | 3 | Queues, one bi-directional | Five wristband queues; status/config takes commands in and sends status out; host link and sequencer exchange via `cmd_queue` and status |
 | 4 | Real-time acquisition and control | RSSI sampled every 100 ms, filtered, drives LED on/off; render plays cues at scheduled times |
-| 5 | Sensor or actuator | RGB LEDs on LEDC PWM; RSSI as the sensed quantity |
+| 5 | Sensor or actuator | RGB LEDs on LEDC PWM or an addressable RGB module on RMT; RSSI as the sensed quantity |
 | 6 | External host, tolerates disconnects | Laptop app over USB serial, JSON protocol, heartbeat; default show keeps running without host |
 | 7 | Evidence of timing | Logic analyser traces, overload test, run-time stats (above) |
 | Stretch | Core split | Real-time tasks on core 1; Wi-Fi stack and host link on core 0 |
@@ -288,7 +306,7 @@ firmware/
   main/            app_main, role selection
   components/
     protocol/      packet structs shared by both roles
-    leds/          LEDC driver, colour helpers
+    leds/          LED interface; LEDC and led_strip backends; colour helpers
     wristband/     render, radio_sync, presence, status tasks
     conductor/     broadcaster, sequencer, telemetry, host_link tasks
 host/              Python app: serial link, command line or simple GUI
@@ -312,6 +330,7 @@ The spec is still a draft and the submission deadline is TBD; check for updates.
 | Not enough Firebeetles | Ask the lecturer now; minimum demo is 1 conductor + 2 wristbands |
 | RSSI too noisy in the interview room | Lower transmit power further; widen hysteresis; demo the timeout path by switching the conductor off |
 | 2.4 GHz congestion on demo day | Repeated cues and grace period; fixed channel; rehearse in a busy room |
-| Blue/green LEDs too dim | Parallel resistors and software gain; swap to an RGB LED or WS2812 if ordered |
+| Blue/green LEDs too dim | Parallel resistors and software gain; swap that board to the addressable module (set `led_type` in NVS) |
+| Mixed LED types look different | Per-backend colour correction; tune side by side; use matching boards for the sync-skew measurement if needed |
 | No logic analyser available | Log timestamps per frame over serial and plot jitter; oscilloscope from the lab |
 | Clock sync harder than expected | Ship with cue-on-receive plus fixed delay first, then add offset correction |
