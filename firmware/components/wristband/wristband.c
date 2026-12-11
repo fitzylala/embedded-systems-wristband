@@ -224,6 +224,7 @@ static void radio_task(void *arg)
                 if ((cue.section_mask & (UINT32_C(1) << CONFIG_WB_SECTION)) == 0) {
                     continue;
                 }
+                cue_key_t key = {cue.cue_id, cue.target_time_us};
                 bool duplicate = false;
                 for (size_t i = 0; i < recent_count; i++) {
                     if (recent_cues[i].id == cue.cue_id &&
@@ -240,12 +241,21 @@ static void radio_task(void *arg)
                              (unsigned)cue.cue_id);
                     continue;
                 }
+                if (cue.pattern == PATTERN_RIPPLE) {
+                    uint64_t delay_us = (uint64_t)CONFIG_WB_SECTION * cue.ripple_step_ms * 1000;
+                    if (cue.target_time_us > (uint64_t)INT64_MAX - delay_us) {
+                        ESP_LOGW(TAG, "cue=%u dropped: invalid ripple time", (unsigned)cue.cue_id);
+                        continue;
+                    }
+                    cue.target_time_us += delay_us;
+                    cue.pattern = PATTERN_SOLID;
+                }
                 queued_cue_t queued = {.cue = cue, .clock_generation = clock_generation};
                 if (xQueueSend(cue_queue, &queued, 0) != pdTRUE) {
                     ESP_LOGW(TAG, "cue=%u dropped: cue queue full", (unsigned)cue.cue_id);
                     continue;
                 }
-                recent_cues[next_cue_slot] = (cue_key_t){cue.cue_id, cue.target_time_us};
+                recent_cues[next_cue_slot] = key;
                 next_cue_slot = (next_cue_slot + 1) % RECENT_CUES_LENGTH;
                 if (recent_count < RECENT_CUES_LENGTH) {
                     recent_count++;
