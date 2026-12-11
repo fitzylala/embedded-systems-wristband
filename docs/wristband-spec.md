@@ -46,7 +46,7 @@ Alternatives considered: infrared from a stage transmitter (closest to some comm
 - The show keeps running if the laptop crashes or is unplugged, which meets the spec's disconnect requirement.
 - It mirrors real productions, where the operator console is separate from the transmitters.
 
-**One firmware, two roles.** Conductor and wristband share one codebase; the role is set by a Kconfig option or a strap pin at boot.
+**One firmware, two roles.** Conductor and wristband share one codebase; the role is set at build time by a Kconfig option.
 
 ## Hardware and wiring
 
@@ -92,8 +92,8 @@ The `leds` component has one interface (`leds_init()`, `leds_set_rgb(r, g, b)`, 
 | Discrete (default) | LEDC PWM, 3 channels | IO25, IO26, IO27 | Per-channel gain for dim green and blue |
 | Addressable module | RMT via Espressif's `led_strip` component | IO25 | Own gain and brightness limit (the module is much brighter) |
 
-- Both drivers are built into the one firmware image; LEDC and RMT are separate peripherals, so they do not conflict.
-- Each board's LED type is stored in NVS (`led_type`) and set over serial, the same way as its section. `leds_init()` reads it once at boot and defaults to discrete if it is unset.
+- Each board's LED type is chosen at build time by a Kconfig option (**Wristband project → LED type**, default discrete). Only the selected backend is used, and the choice guarantees exactly one, since both types use IO25.
+- The option only appears when the role is wristband; the conductor has no LEDs.
 - Cues carry logical colours; each backend applies its own correction so a ripple looks the same across mixed boards. Tune both against each other side by side.
 - Only the render task updates the LEDs. An update to the module is a timed transfer, not a duty-cycle write, so it must not be called from an ISR.
 - Test cues on at least one board of each type before the demo.
@@ -109,7 +109,7 @@ The wristband runs four application tasks plus an optional load generator, one h
 | Render | 10 | Periodic, 20 ms (`vTaskDelayUntil`) | 1 | 3072 B | Draws each LED frame; starts cues when the synced clock reaches their time; obeys presence state; toggles debug pin IO4 |
 | Radio / sync | 8 | Event: `rx_queue` | 1 | 4096 B | Decodes packets; beacons update the clock offset and RSSI mailbox; cues are de-duplicated and queued for render |
 | Presence | 6 | Event: task notification from timer ISR, every 100 ms | 1 | 2048 B | Smooths RSSI, counts missed beacons, runs the IN / LEAVING / OUT state machine |
-| Status / config | 2 | Periodic, 1 s, plus serial commands | 0 or 1 | 4096 B | Commands in (set section/seat and LED type in NVS, query status, toggle load); status out (RSSI, offset, missed frames, state) |
+| Status / config | 2 | Periodic, 1 s, plus serial commands | 0 or 1 | 4096 B | Commands in (set section/seat in NVS, query status, toggle load); status out (RSSI, offset, missed frames, state) |
 | Load generator (test only) | 1 | Toggled by serial command | 1 | 2048 B | Burns CPU to prove render deadlines still hold under overload |
 
 ESP-IDF's own Wi-Fi task runs at priority 23 on core 0. Pinning our real-time tasks to core 1 leaves the radio stack on core 0 (the spec's stretch goal).
@@ -152,7 +152,7 @@ A second `gptimer` alarm fires every 100 ms and notifies the broadcaster. Beacon
 
 **Role selection**
 
-Conductor and wristband are one firmware. The role is chosen at build time (Kconfig option) or at boot from a strap pin, so any board plugged into the laptop can be the conductor. The LED type is a separate per-board setting in NVS (see LED backends), so boards with either LED type still run the same image.
+Conductor and wristband are one firmware. The role is chosen at build time by a Kconfig option (**Wristband project → Board role**, default wristband), so any board can be rebuilt as the conductor. The LED type is a second Kconfig option (see LED backends), so a wristband is built for the LED hardware it has.
 
 ## Synchronisation and presence sensing
 
@@ -332,7 +332,7 @@ The spec is still a draft and the submission deadline is TBD; check for updates.
 | Not enough Firebeetles | Ask the lecturer now; minimum demo is 1 conductor + 2 wristbands |
 | RSSI too noisy in the interview room | Lower transmit power further; widen hysteresis; demo the timeout path by switching the conductor off |
 | 2.4 GHz congestion on demo day | Repeated cues and grace period; fixed channel; rehearse in a busy room |
-| Blue/green LEDs too dim | Parallel resistors and software gain; swap that board to the addressable module (set `led_type` in NVS) |
+| Blue/green LEDs too dim | Parallel resistors and software gain; swap that board to the addressable module (change its LED type in menuconfig and reflash) |
 | Mixed LED types look different | Per-backend colour correction; tune side by side; use matching boards for the sync-skew measurement if needed |
 | No logic analyser available | Log timestamps per frame over serial and plot jitter; oscilloscope from the lab |
 | Clock sync harder than expected | Ship with cue-on-receive plus fixed delay first, then add offset correction |
