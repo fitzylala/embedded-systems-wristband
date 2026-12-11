@@ -324,15 +324,3 @@ docs/              timing traces, calibration plot, slides
 - [ ] GitHub repository link, accessible to the lecturer
 
 The spec is still a draft and the submission deadline is TBD; check for updates.
-
-**Risks and fallbacks**
-
-| Risk | Fallback |
-| --- | --- |
-| Not enough Firebeetles | Ask the lecturer now; minimum demo is 1 conductor + 2 wristbands |
-| RSSI too noisy in the interview room | Lower transmit power further; widen hysteresis; demo the timeout path by switching the conductor off |
-| 2.4 GHz congestion on demo day | Repeated cues and grace period; fixed channel; rehearse in a busy room |
-| Blue/green LEDs too dim | Parallel resistors and software gain; swap that board to the addressable module (change its LED type in menuconfig and reflash) |
-| Mixed LED types look different | Per-backend colour correction; tune side by side; use matching boards for the sync-skew measurement if needed |
-| No logic analyser available | Log timestamps per frame over serial and plot jitter; oscilloscope from the lab |
-| Clock sync harder than expected | Ship with cue-on-receive plus fixed delay first, then add offset correction |
