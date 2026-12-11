@@ -19,4 +19,25 @@ menu "Wristband project"
                 Receives beacons and cues and plays them on its LEDs.
     endchoice
 
+    choice WB_LED_TYPE
+        prompt "LED type"
+        depends on WB_ROLE_WRISTBAND
+        default WB_LED_DISCRETE
+        help
+            Which LED hardware this wristband has. Both types use IO25,
+            so only one can be used on a board.
+
+        config WB_LED_DISCRETE
+            bool "Discrete RGB LEDs (PWM)"
+            help
+                Three 5 mm LEDs (red, green, blue) on IO25, IO26 and IO27,
+                driven by LEDC PWM.
+
+        config WB_LED_MODULE
+            bool "Addressable RGB module (WS2812)"
+            help
+                DFRobot Gravity Digital RGB LED module, with its data pin on
+                IO25, driven by RMT.
+    endchoice
+
 endmenu

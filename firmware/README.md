@@ -10,4 +10,5 @@ Each board is built as either the conductor or a wristband. The default is wrist
 
 1. Open the SDK Configuration Editor (gear icon in the ESP-IDF bar), or run `idf.py menuconfig`.
 2. Go to **Wristband project → Board role** and pick **Conductor** or **Wristband**.
-3. Save, then build and flash.
+3. For a wristband, also set **LED type** to **Discrete RGB LEDs** (default) or **Addressable RGB module**.
+4. Save, then build and flash.
