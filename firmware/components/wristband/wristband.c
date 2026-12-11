@@ -3,6 +3,7 @@
 #include <inttypes.h>
 #include <string.h>
 
+#include "driver/gpio.h"
 #include "esp_check.h"
 #include "esp_log.h"
 #include "esp_now.h"
@@ -26,6 +27,7 @@ static const char *TAG = "wristband";
 #define CUE_TASK_STACK 4096
 #define CUE_TASK_PRIORITY 10
 #define CUE_TASK_PERIOD_MS 20
+#define DEBUG_PIN GPIO_NUM_4
 #define RECENT_CUES_LENGTH 16
 /* A large backwards jump in the conductor clock suggests a restart. */
 #define RESTART_JUMP_US 1000000ULL
@@ -97,8 +99,12 @@ static void cue_task(void *arg)
     uint32_t generation = 0;
     cue_output_state_t output = {0};
     TickType_t last_wake = xTaskGetTickCount();
+    bool debug_level = false;
 
     for (;;) {
+        /* One edge per cycle lets a logic analyser measure frame timing. */
+        debug_level = !debug_level;
+        gpio_set_level(DEBUG_PIN, debug_level);
         clock_snapshot_t clock = clock_read();
         reset_cues_on_restart(clock, &generation, &schedule, &output);
 
@@ -297,6 +303,12 @@ static void radio_task(void *arg)
 
 esp_err_t wristband_start(void)
 {
+    const gpio_config_t debug_pin = {
+        .pin_bit_mask = 1ULL << DEBUG_PIN,
+        .mode = GPIO_MODE_OUTPUT,
+    };
+    ESP_RETURN_ON_ERROR(gpio_config(&debug_pin), TAG, "configure debug pin");
+
     /* Initialise before the cue task starts; only that task changes the LEDs. */
     ESP_RETURN_ON_ERROR(leds_init(), TAG, "initialise LEDs");
 
