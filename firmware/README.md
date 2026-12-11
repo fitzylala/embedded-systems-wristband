@@ -13,6 +13,10 @@ Each board is built as either the conductor or a wristband. The default is wrist
 3. For a wristband, also set **LED type** to **Discrete RGB LEDs** (default) or **Addressable RGB module**.
 4. Save, then build and flash.
 
+Each wristband also has a **Wristband section** setting (0–31, default 0) in
+the same menu. A wristband only plays cues addressed to its section. This is
+currently set at build time; changing it requires rebuilding and flashing.
+
 ## Host-side unit tests
 
 The cue scheduler can be tested on a computer without an ESP32. With GCC

@@ -14,6 +14,7 @@
 #include "leds.h"
 #include "presence.h"
 #include "protocol.h"
+#include "sdkconfig.h"
 
 static const char *TAG = "wristband";
 
@@ -214,6 +215,9 @@ static void radio_task(void *arg)
             if (type == PKT_CUE) {
                 proto_cue_t cue;
                 memcpy(&cue, received.bytes, sizeof(cue));
+                if ((cue.section_mask & (UINT32_C(1) << CONFIG_WB_SECTION)) == 0) {
+                    continue;
+                }
                 bool duplicate = false;
                 for (size_t i = 0; i < recent_count; i++) {
                     if (recent_cues[i].id == cue.cue_id &&
@@ -351,5 +355,6 @@ esp_err_t wristband_start(void)
     }
 
     ESP_LOGI(TAG, "Listening for beacons and cues on channel %d", ESPNOW_CHANNEL);
+    ESP_LOGI(TAG, "Section: %d", CONFIG_WB_SECTION);
     return ESP_OK;
 }

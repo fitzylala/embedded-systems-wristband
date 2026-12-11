@@ -19,6 +19,13 @@ menu "Wristband project"
                 Receives beacons and cues and plays them on its LEDs.
     endchoice
 
+    config WB_SECTION
+        int "Wristband section" if WB_ROLE_WRISTBAND
+        range 0 31
+        default 0
+        help
+            Section number used to select which cues this wristband plays.
+
     choice WB_LED_TYPE
         prompt "LED type"
         depends on WB_ROLE_WRISTBAND
