@@ -12,6 +12,7 @@
 #include "freertos/task.h"
 #include "cue_schedule.h"
 #include "leds.h"
+#include "presence.h"
 #include "protocol.h"
 
 static const char *TAG = "wristband";
@@ -243,6 +244,7 @@ static void radio_task(void *arg)
             if (beacon.conductor_time_us > INT64_MAX) {
                 continue;
             }
+            presence_record_beacon(received.rssi, received.received_at_us);
             int64_t offset_us = (int64_t)beacon.conductor_time_us - received.received_at_us;
             bool restarted = clock_ready && beacon.conductor_time_us < last_conductor_time_us &&
                              last_conductor_time_us - beacon.conductor_time_us > RESTART_JUMP_US;
@@ -301,9 +303,20 @@ esp_err_t wristband_start(void)
         return ESP_ERR_NO_MEM;
     }
 
+    esp_err_t err = presence_start();
+    if (err != ESP_OK) {
+        vTaskDelete(cue_task_handle);
+        vQueueDelete(cue_queue);
+        vQueueDelete(rx_queue);
+        cue_queue = NULL;
+        rx_queue = NULL;
+        return err;
+    }
+
     TaskHandle_t task = NULL;
     if (xTaskCreatePinnedToCore(radio_task, "radio", RADIO_TASK_STACK, NULL,
                                 RADIO_TASK_PRIORITY, &task, RADIO_TASK_CORE) != pdPASS) {
+        presence_stop();
         vTaskDelete(cue_task_handle);
         vQueueDelete(cue_queue);
         vQueueDelete(rx_queue);
@@ -312,9 +325,10 @@ esp_err_t wristband_start(void)
         return ESP_ERR_NO_MEM;
     }
 
-    esp_err_t err = esp_now_register_recv_cb(receive_callback);
+    err = esp_now_register_recv_cb(receive_callback);
     if (err != ESP_OK) {
         vTaskDelete(task);
+        presence_stop();
         vTaskDelete(cue_task_handle);
         vQueueDelete(cue_queue);
         vQueueDelete(rx_queue);
