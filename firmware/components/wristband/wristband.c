@@ -74,6 +74,8 @@ static TaskHandle_t cue_task_handle;
 static uint8_t wristband_section;
 static portMUX_TYPE clock_lock = portMUX_INITIALIZER_UNLOCKED;
 static clock_snapshot_t shared_clock;
+static portMUX_TYPE frame_lock = portMUX_INITIALIZER_UNLOCKED;
+static uint32_t missed_frames;
 
 static clock_snapshot_t clock_read(void)
 {
@@ -88,6 +90,14 @@ bool wristband_get_clock_offset(int64_t *offset_us)
     clock_snapshot_t clock = clock_read();
     *offset_us = clock.offset_us;
     return clock.ready;
+}
+
+uint32_t wristband_get_missed_frames(void)
+{
+    portENTER_CRITICAL(&frame_lock);
+    uint32_t result = missed_frames;
+    portEXIT_CRITICAL(&frame_lock);
+    return result;
 }
 
 static void wake_cue_task(void *arg)
@@ -135,7 +145,13 @@ static void cue_task(void *arg)
             debug_level = !debug_level;
             gpio_set_level(DEBUG_PIN, debug_level);
             int64_t period_us = CUE_TASK_PERIOD_MS * 1000;
-            next_frame_us += ((now_us - next_frame_us) / period_us + 1) * period_us;
+            int64_t skipped = (now_us - next_frame_us) / period_us;
+            if (skipped > 0) {
+                portENTER_CRITICAL(&frame_lock);
+                missed_frames += (uint32_t)skipped;
+                portEXIT_CRITICAL(&frame_lock);
+            }
+            next_frame_us += (skipped + 1) * period_us;
         }
         clock_snapshot_t clock = clock_read();
         reset_cues_on_restart(clock, &generation, &schedule, &output);

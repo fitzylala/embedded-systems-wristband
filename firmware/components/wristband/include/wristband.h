@@ -8,3 +8,4 @@
 
 esp_err_t wristband_start(void);
 bool wristband_get_clock_offset(int64_t *offset_us);
+uint32_t wristband_get_missed_frames(void);

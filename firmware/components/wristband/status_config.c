@@ -7,6 +7,7 @@
 
 #include "driver/uart.h"
 #include "esp_log.h"
+#include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "nvs.h"
@@ -16,6 +17,7 @@
 
 static const char *TAG = "status";
 static uint8_t active_section;
+static TaskHandle_t load_task_handle;
 
 esp_err_t status_config_load(uint8_t *section)
 {
@@ -51,11 +53,28 @@ static void show_status(void)
     presence_status_t presence = presence_get_status();
     int64_t offset_us;
     if (wristband_get_clock_offset(&offset_us)) {
-        ESP_LOGI(TAG, "section=%u state=%s RSSI=%ld dBm offset=%" PRId64 " us",
-                 (unsigned)active_section, presence_state_name(presence.state), (long)presence.rssi, offset_us);
+        ESP_LOGI(TAG, "section=%u state=%s RSSI=%ld dBm offset=%" PRId64 " us missed=%" PRIu32,
+                 (unsigned)active_section, presence_state_name(presence.state), (long)presence.rssi,
+                 offset_us, wristband_get_missed_frames());
     } else {
-        ESP_LOGI(TAG, "section=%u state=%s RSSI=%ld dBm clock=waiting",
-                 (unsigned)active_section, presence_state_name(presence.state), (long)presence.rssi);
+        ESP_LOGI(TAG, "section=%u state=%s RSSI=%ld dBm clock=waiting missed=%" PRIu32,
+                 (unsigned)active_section, presence_state_name(presence.state), (long)presence.rssi,
+                 wristband_get_missed_frames());
+    }
+}
+
+static void load_task(void *arg)
+{
+    bool running = false;
+    uint32_t command;
+    for (;;) {
+        if (xTaskNotifyWait(0, UINT32_MAX, &command, running ? 1 : portMAX_DELAY) == pdTRUE) {
+            running = command != 0;
+        }
+        if (running) {
+            int64_t end = esp_timer_get_time() + 100000;
+            while (esp_timer_get_time() < end) { }
+        }
     }
 }
 
@@ -63,6 +82,17 @@ static void handle_command(char *line)
 {
     if (strcmp(line, "status") == 0) {
         show_status();
+    } else if (strcmp(line, "load on") == 0 || strcmp(line, "load off") == 0) {
+        bool enable = strcmp(line, "load on") == 0;
+        if (enable && load_task_handle == NULL &&
+            xTaskCreatePinnedToCore(load_task, "load", 2048, NULL, 1, &load_task_handle, 1) != pdPASS) {
+            ESP_LOGE(TAG, "could not start load task");
+            return;
+        }
+        if (load_task_handle != NULL) {
+            xTaskNotify(load_task_handle, enable, eSetValueWithOverwrite);
+        }
+        ESP_LOGI(TAG, "load %s", enable ? "on" : "off");
     } else if (strncmp(line, "section ", 8) == 0 && line[8] >= '0' && line[8] <= '9') {
         char *end;
         unsigned long section = strtoul(line + 8, &end, 10);
@@ -77,7 +107,7 @@ static void handle_command(char *line)
             ESP_LOGE(TAG, "save section: %s", esp_err_to_name(err));
         }
     } else {
-        ESP_LOGI(TAG, "commands: status, section 0-31");
+        ESP_LOGI(TAG, "commands: status, section 0-31, load on/off");
     }
 }
 
@@ -115,6 +145,6 @@ esp_err_t status_config_start(uint8_t section)
         uart_driver_delete(CONFIG_ESP_CONSOLE_UART_NUM);
         return ESP_ERR_NO_MEM;
     }
-    ESP_LOGI(TAG, "commands: status, section 0-31");
+    ESP_LOGI(TAG, "commands: status, section 0-31, load on/off");
     return ESP_OK;
 }

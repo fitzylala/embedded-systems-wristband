@@ -17,7 +17,7 @@ Each wristband has a **Wristband section** setting (0–31, default 0) in the
 same menu. A wristband only plays cues addressed to its section.
 
 In the serial monitor, type `status` to see the current section, presence,
-RSSI and clock offset. Type `section 3` (using any number from 0 to 31) to
+RSSI, clock offset and missed frames. Type `section 3` (using any number from 0 to 31) to
 save a new section, then restart the wristband to apply it. A saved section
 takes precedence over the SDK configuration setting.
 
@@ -27,6 +27,11 @@ IO4 changes level every 20 ms for frame timing. IO13 changes level when an
 accepted cue is applied. To compare cue timing, connect IO13 from two
 wristbands and their grounds to a logic analyser, and compare the edges for
 the same cue. IO13 marks cue processing, not the physical LED output.
+
+For the overload test, type `load on` to run a low-priority CPU load on the
+same core as the cue task; type `load off` to stop it. `status` reports how
+many 20 ms frame intervals were skipped since startup. A late frame counts
+as skipped only once it is at least one full frame interval late.
 
 ## Host-side unit tests
 
