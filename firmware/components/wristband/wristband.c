@@ -56,6 +56,8 @@ typedef struct {
 
 typedef struct {
     bool solid_active;
+    bool led_on;
+    uint8_t r, g, b;
     uint64_t solid_end_us;
     bool cue_applied;
     uint64_t last_target_us;
@@ -81,7 +83,7 @@ static void reset_cues_on_restart(clock_snapshot_t clock, uint32_t *generation,
         /* The old conductor's scheduled and active cues no longer apply. */
         schedule->count = 0;
         *generation = clock.generation;
-        if (output->solid_active) {
+        if (output->led_on) {
             leds_off();
         }
         *output = (cue_output_state_t){0};
@@ -116,12 +118,12 @@ static void cue_task(void *arg)
 
         clock = clock_read();
         reset_cues_on_restart(clock, &generation, &schedule, &output);
+        bool colour_changed = false;
         if (clock.ready) {
             proto_cue_t cue;
             int64_t now_us = esp_timer_get_time();
             if (output.solid_active &&
                 cue_time_reached(output.solid_end_us, now_us, clock.offset_us)) {
-                leds_off();
                 output.solid_active = false;
             }
             while (cue_schedule_pop_due(&schedule, now_us, clock.offset_us, &cue)) {
@@ -139,20 +141,31 @@ static void cue_task(void *arg)
                 output.cue_applied = true;
                 output.last_target_us = cue.target_time_us;
                 if (cue.pattern == PATTERN_OFF) {
-                    leds_off();
                     output.solid_active = false;
                 } else {
                     /* End time stays tied to the cue, even if it arrived late. */
                     output.solid_end_us = cue.target_time_us + (uint64_t)cue.duration_ms * 1000;
                     if (cue_time_reached(output.solid_end_us, now_us, clock.offset_us)) {
-                        leds_off();
                         output.solid_active = false;
                     } else {
-                        leds_set_rgb(cue.r, cue.g, cue.b);
+                        output.r = cue.r;
+                        output.g = cue.g;
+                        output.b = cue.b;
                         output.solid_active = true;
+                        colour_changed = true;
                     }
                 }
             }
+        }
+        /* LEAVING still plays cues; OUT hides them until the wristband returns. */
+        if (presence_can_show() && output.solid_active) {
+            if (!output.led_on || colour_changed) {
+                leds_set_rgb(output.r, output.g, output.b);
+                output.led_on = true;
+            }
+        } else if (output.led_on) {
+            leds_off();
+            output.led_on = false;
         }
         vTaskDelayUntil(&last_wake, pdMS_TO_TICKS(CUE_TASK_PERIOD_MS));
     }
