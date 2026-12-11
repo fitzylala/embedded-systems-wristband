@@ -134,9 +134,6 @@ static void cue_task(void *arg)
                 output.solid_active = false;
             }
             while (cue_schedule_pop_due(&schedule, now_us, clock.offset_us, &cue)) {
-                ESP_LOGI(TAG, "cue due: cue=%u pattern=%u RGB=(%u,%u,%u)",
-                         (unsigned)cue.cue_id, (unsigned)cue.pattern,
-                         (unsigned)cue.r, (unsigned)cue.g, (unsigned)cue.b);
                 if (cue.pattern != PATTERN_OFF && cue.pattern != PATTERN_SOLID) {
                     ESP_LOGW(TAG, "cue=%u: pattern not implemented", (unsigned)cue.cue_id);
                     continue;
