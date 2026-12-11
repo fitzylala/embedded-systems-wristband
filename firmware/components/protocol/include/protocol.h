@@ -25,14 +25,16 @@
 /* Beacon flags */
 #define BEACON_FLAG_STATUS_REQ 0x01 /* bit 0: wristbands reply with STATUS */
 
-typedef enum {
+typedef enum
+{
     PKT_BEACON = 1,
     PKT_CUE = 2,
     PKT_STATUS = 3,
 } proto_type_t;
 
 /* Light pattern carried by a CUE */
-typedef enum {
+typedef enum
+{
     PATTERN_OFF = 0,
     PATTERN_SOLID = 1,  /* colour for duration_ms */
     PATTERN_FLASH = 2,  /* blink colour for duration_ms */
@@ -40,13 +42,15 @@ typedef enum {
 } proto_pattern_t;
 
 /* Wristband presence state, reported in STATUS */
-typedef enum {
+typedef enum
+{
     PRESENCE_OUT = 0,
     PRESENCE_IN = 1,
     PRESENCE_LEAVING = 2,
 } proto_presence_t;
 
-typedef struct __attribute__((packed)) {
+typedef struct __attribute__((packed))
+{
     uint8_t magic;         /* PROTO_MAGIC */
     uint8_t type;          /* proto_type_t */
     uint16_t conductor_id; /* PROTO_CONDUCTOR_ID */
@@ -54,14 +58,16 @@ typedef struct __attribute__((packed)) {
 } proto_header_t;
 
 /* Conductor -> all, every 100 ms. Carries the clock and drives presence. */
-typedef struct __attribute__((packed)) {
+typedef struct __attribute__((packed))
+{
     proto_header_t hdr;
     uint64_t conductor_time_us; /* conductor esp_timer_get_time() at send */
     uint8_t flags;              /* BEACON_FLAG_* */
 } proto_beacon_t;
 
 /* Conductor -> all, sent 3-5 times. "Do this at target_time_us." */
-typedef struct __attribute__((packed)) {
+typedef struct __attribute__((packed))
+{
     proto_header_t hdr;
     uint16_t cue_id;         /* same for every repeat, used to de-duplicate */
     uint64_t target_time_us; /* in conductor time */
@@ -73,12 +79,13 @@ typedef struct __attribute__((packed)) {
 } proto_cue_t;
 
 /* Wristband -> conductor (unicast), only when a beacon requests it. */
-typedef struct __attribute__((packed)) {
+typedef struct __attribute__((packed))
+{
     proto_header_t hdr;
     uint16_t device_id;
-    int8_t rssi_f;          /* filtered RSSI, dBm */
-    uint8_t state;          /* proto_presence_t */
-    int32_t offset_us;      /* low 32 bits of the clock offset */
+    int8_t rssi_f;     /* filtered RSSI, dBm */
+    uint8_t state;     /* proto_presence_t */
+    int32_t offset_us; /* low 32 bits of the clock offset */
     uint16_t missed_frames;
 } proto_status_t;
 
@@ -97,4 +104,3 @@ void proto_header_init(proto_header_t *hdr, proto_type_t type, uint16_t seq);
  * returns true; the caller can then cast data to the matching struct.
  */
 bool proto_validate(const uint8_t *data, size_t len, proto_type_t *type_out);
-
