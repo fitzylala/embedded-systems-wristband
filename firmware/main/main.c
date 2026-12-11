@@ -5,6 +5,8 @@
 
 #if CONFIG_WB_ROLE_CONDUCTOR
 #include "conductor.h"
+#else
+#include "wristband.h"
 #endif
 
 static const char *TAG = "main";
@@ -21,5 +23,6 @@ void app_main(void)
     ESP_ERROR_CHECK(conductor_start());
 #else
     ESP_LOGI(TAG, "Role: wristband");
+    ESP_ERROR_CHECK(wristband_start());
 #endif
 }
