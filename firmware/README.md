@@ -12,3 +12,16 @@ Each board is built as either the conductor or a wristband. The default is wrist
 2. Go to **Wristband project → Board role** and pick **Conductor** or **Wristband**.
 3. For a wristband, also set **LED type** to **Discrete RGB LEDs** (default) or **Addressable RGB module**.
 4. Save, then build and flash.
+
+## Cue timing unit tests
+
+The cue scheduler can be tested on a computer without an ESP32. With GCC
+available in a PowerShell terminal, run from the `firmware` directory:
+
+```powershell
+gcc -std=c11 -Wall -Wextra -Werror -I components/wristband -I components/protocol/include tests/test_cue_schedule.c components/wristband/cue_schedule.c -o "$env:TEMP\wristband-cue-tests.exe"
+& "$env:TEMP\wristband-cue-tests.exe"
+```
+
+The expected output is `cue schedule tests passed`. These tests check the
+timing logic; they do not replace an ESP-IDF build or a hardware test.

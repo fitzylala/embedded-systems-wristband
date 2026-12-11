@@ -1,0 +1,19 @@
+#pragma once
+
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+
+#include "protocol.h"
+
+/* Kept independent of FreeRTOS so the timing rules can be tested on a PC. */
+#define CUE_SCHEDULE_CAPACITY 8
+
+typedef struct {
+    proto_cue_t cues[CUE_SCHEDULE_CAPACITY];
+    size_t count;
+} cue_schedule_t;
+
+bool cue_schedule_add(cue_schedule_t *schedule, const proto_cue_t *cue);
+bool cue_schedule_pop_due(cue_schedule_t *schedule, int64_t local_time_us,
+                          int64_t offset_us, proto_cue_t *cue_out);

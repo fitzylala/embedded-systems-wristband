@@ -10,6 +10,7 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/queue.h"
 #include "freertos/task.h"
+#include "cue_schedule.h"
 #include "protocol.h"
 
 static const char *TAG = "wristband";
@@ -18,6 +19,10 @@ static const char *TAG = "wristband";
 #define RADIO_TASK_STACK 4096
 #define RADIO_TASK_PRIORITY 8
 #define RADIO_TASK_CORE 1
+#define CUE_QUEUE_LENGTH 8
+#define CUE_TASK_STACK 4096
+#define CUE_TASK_PRIORITY 10
+#define CUE_TASK_PERIOD_MS 20
 #define RECENT_CUES_LENGTH 16
 /* A large backwards jump in the conductor clock suggests a restart. */
 #define RESTART_JUMP_US 1000000ULL
@@ -36,7 +41,79 @@ typedef struct {
     uint64_t target_time_us;
 } cue_key_t;
 
+typedef struct {
+    proto_cue_t cue;
+    uint32_t clock_generation;
+} queued_cue_t;
+
+typedef struct {
+    bool ready;
+    int64_t offset_us;
+    uint32_t generation;
+} clock_snapshot_t;
+
 static QueueHandle_t rx_queue;
+static QueueHandle_t cue_queue;
+static portMUX_TYPE clock_lock = portMUX_INITIALIZER_UNLOCKED;
+static clock_snapshot_t shared_clock;
+
+static clock_snapshot_t clock_read(void)
+{
+    portENTER_CRITICAL(&clock_lock);
+    clock_snapshot_t snapshot = shared_clock;
+    portEXIT_CRITICAL(&clock_lock);
+    return snapshot;
+}
+
+static void cue_task(void *arg)
+{
+    cue_schedule_t schedule = {0};
+    uint32_t generation = 0;
+    TickType_t last_wake = xTaskGetTickCount();
+
+    for (;;) {
+        clock_snapshot_t clock = clock_read();
+        if (clock.generation != generation) {
+            /* Pending cues from before a conductor restart are no longer valid. */
+            schedule.count = 0;
+            generation = clock.generation;
+        }
+
+        queued_cue_t queued;
+        /* Leave later cues in the queue while the schedule is full. */
+        while (schedule.count < CUE_SCHEDULE_CAPACITY &&
+               xQueueReceive(cue_queue, &queued, 0) == pdTRUE) {
+            clock = clock_read();
+            if (clock.generation != generation) {
+                schedule.count = 0;
+                generation = clock.generation;
+            }
+            if (queued.clock_generation != generation) {
+                continue;
+            }
+            if (!cue_schedule_add(&schedule, &queued.cue)) {
+                ESP_LOGW(TAG, "cue=%u dropped: invalid time",
+                         (unsigned)queued.cue.cue_id);
+            }
+        }
+
+        clock = clock_read();
+        if (clock.generation != generation) {
+            schedule.count = 0;
+            generation = clock.generation;
+        }
+        if (clock.ready) {
+            proto_cue_t cue;
+            int64_t now_us = esp_timer_get_time();
+            while (cue_schedule_pop_due(&schedule, now_us, clock.offset_us, &cue)) {
+                ESP_LOGI(TAG, "cue due: cue=%u pattern=%u RGB=(%u,%u,%u)",
+                         (unsigned)cue.cue_id, (unsigned)cue.pattern,
+                         (unsigned)cue.r, (unsigned)cue.g, (unsigned)cue.b);
+            }
+        }
+        vTaskDelayUntil(&last_wake, pdMS_TO_TICKS(CUE_TASK_PERIOD_MS));
+    }
+}
 
 /* ESP-NOW calls this in the Wi-Fi task. Copy the packet and return quickly. */
 static void receive_callback(const esp_now_recv_info_t *info,
@@ -65,6 +142,7 @@ static void radio_task(void *arg)
     bool clock_ready = false;
     uint64_t last_conductor_time_us = 0;
     int64_t filtered_offset_us = 0;
+    uint32_t clock_generation = 0;
     cue_key_t recent_cues[RECENT_CUES_LENGTH];
     size_t recent_count = 0;
     size_t next_cue_slot = 0;
@@ -89,6 +167,16 @@ static void radio_task(void *arg)
                     }
                 }
                 if (duplicate) {
+                    continue;
+                }
+                if (!clock_ready || cue.target_time_us > INT64_MAX) {
+                    ESP_LOGW(TAG, "cue=%u dropped: clock not ready or invalid time",
+                             (unsigned)cue.cue_id);
+                    continue;
+                }
+                queued_cue_t queued = {.cue = cue, .clock_generation = clock_generation};
+                if (xQueueSend(cue_queue, &queued, 0) != pdTRUE) {
+                    ESP_LOGW(TAG, "cue=%u dropped: cue queue full", (unsigned)cue.cue_id);
                     continue;
                 }
                 recent_cues[next_cue_slot] = (cue_key_t){cue.cue_id, cue.target_time_us};
@@ -123,12 +211,16 @@ static void radio_task(void *arg)
                     /* A restarted conductor may reuse cue IDs. */
                     recent_count = 0;
                     next_cue_slot = 0;
+                    clock_generation++;
                 }
             } else {
                 /* Move approximately one quarter of the way to the new sample. */
                 filtered_offset_us += offset_us / 4 - filtered_offset_us / 4;
             }
             last_conductor_time_us = beacon.conductor_time_us;
+            portENTER_CRITICAL(&clock_lock);
+            shared_clock = (clock_snapshot_t){true, filtered_offset_us, clock_generation};
+            portEXIT_CRITICAL(&clock_lock);
             count++;
 
             /* Report the first beacon, then about once a second. */
@@ -147,10 +239,30 @@ esp_err_t wristband_start(void)
     rx_queue = xQueueCreate(RX_QUEUE_LENGTH, sizeof(received_packet_t));
     ESP_RETURN_ON_FALSE(rx_queue != NULL, ESP_ERR_NO_MEM, TAG, "create receive queue");
 
+    cue_queue = xQueueCreate(CUE_QUEUE_LENGTH, sizeof(queued_cue_t));
+    if (cue_queue == NULL) {
+        vQueueDelete(rx_queue);
+        rx_queue = NULL;
+        return ESP_ERR_NO_MEM;
+    }
+
+    TaskHandle_t cue_task_handle = NULL;
+    if (xTaskCreatePinnedToCore(cue_task, "cue", CUE_TASK_STACK, NULL,
+                                CUE_TASK_PRIORITY, &cue_task_handle, RADIO_TASK_CORE) != pdPASS) {
+        vQueueDelete(cue_queue);
+        vQueueDelete(rx_queue);
+        cue_queue = NULL;
+        rx_queue = NULL;
+        return ESP_ERR_NO_MEM;
+    }
+
     TaskHandle_t task = NULL;
     if (xTaskCreatePinnedToCore(radio_task, "radio", RADIO_TASK_STACK, NULL,
                                 RADIO_TASK_PRIORITY, &task, RADIO_TASK_CORE) != pdPASS) {
+        vTaskDelete(cue_task_handle);
+        vQueueDelete(cue_queue);
         vQueueDelete(rx_queue);
+        cue_queue = NULL;
         rx_queue = NULL;
         return ESP_ERR_NO_MEM;
     }
@@ -158,7 +270,10 @@ esp_err_t wristband_start(void)
     esp_err_t err = esp_now_register_recv_cb(receive_callback);
     if (err != ESP_OK) {
         vTaskDelete(task);
+        vTaskDelete(cue_task_handle);
+        vQueueDelete(cue_queue);
         vQueueDelete(rx_queue);
+        cue_queue = NULL;
         rx_queue = NULL;
         return err;
     }
