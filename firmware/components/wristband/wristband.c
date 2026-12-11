@@ -11,6 +11,7 @@
 #include "freertos/queue.h"
 #include "freertos/task.h"
 #include "cue_schedule.h"
+#include "leds.h"
 #include "protocol.h"
 
 static const char *TAG = "wristband";
@@ -52,6 +53,13 @@ typedef struct {
     uint32_t generation;
 } clock_snapshot_t;
 
+typedef struct {
+    bool solid_active;
+    uint64_t solid_end_us;
+    bool cue_applied;
+    uint64_t last_target_us;
+} cue_output_state_t;
+
 static QueueHandle_t rx_queue;
 static QueueHandle_t cue_queue;
 static portMUX_TYPE clock_lock = portMUX_INITIALIZER_UNLOCKED;
@@ -65,29 +73,37 @@ static clock_snapshot_t clock_read(void)
     return snapshot;
 }
 
+static void reset_cues_on_restart(clock_snapshot_t clock, uint32_t *generation,
+                                  cue_schedule_t *schedule, cue_output_state_t *output)
+{
+    if (clock.generation != *generation) {
+        /* The old conductor's scheduled and active cues no longer apply. */
+        schedule->count = 0;
+        *generation = clock.generation;
+        if (output->solid_active) {
+            leds_off();
+        }
+        *output = (cue_output_state_t){0};
+    }
+}
+
 static void cue_task(void *arg)
 {
     cue_schedule_t schedule = {0};
     uint32_t generation = 0;
+    cue_output_state_t output = {0};
     TickType_t last_wake = xTaskGetTickCount();
 
     for (;;) {
         clock_snapshot_t clock = clock_read();
-        if (clock.generation != generation) {
-            /* Pending cues from before a conductor restart are no longer valid. */
-            schedule.count = 0;
-            generation = clock.generation;
-        }
+        reset_cues_on_restart(clock, &generation, &schedule, &output);
 
         queued_cue_t queued;
         /* Leave later cues in the queue while the schedule is full. */
         while (schedule.count < CUE_SCHEDULE_CAPACITY &&
                xQueueReceive(cue_queue, &queued, 0) == pdTRUE) {
             clock = clock_read();
-            if (clock.generation != generation) {
-                schedule.count = 0;
-                generation = clock.generation;
-            }
+            reset_cues_on_restart(clock, &generation, &schedule, &output);
             if (queued.clock_generation != generation) {
                 continue;
             }
@@ -98,17 +114,43 @@ static void cue_task(void *arg)
         }
 
         clock = clock_read();
-        if (clock.generation != generation) {
-            schedule.count = 0;
-            generation = clock.generation;
-        }
+        reset_cues_on_restart(clock, &generation, &schedule, &output);
         if (clock.ready) {
             proto_cue_t cue;
             int64_t now_us = esp_timer_get_time();
+            if (output.solid_active &&
+                cue_time_reached(output.solid_end_us, now_us, clock.offset_us)) {
+                leds_off();
+                output.solid_active = false;
+            }
             while (cue_schedule_pop_due(&schedule, now_us, clock.offset_us, &cue)) {
                 ESP_LOGI(TAG, "cue due: cue=%u pattern=%u RGB=(%u,%u,%u)",
                          (unsigned)cue.cue_id, (unsigned)cue.pattern,
                          (unsigned)cue.r, (unsigned)cue.g, (unsigned)cue.b);
+                if (cue.pattern != PATTERN_OFF && cue.pattern != PATTERN_SOLID) {
+                    ESP_LOGW(TAG, "cue=%u: pattern not implemented", (unsigned)cue.cue_id);
+                    continue;
+                }
+                if (output.cue_applied && cue.target_time_us < output.last_target_us) {
+                    ESP_LOGW(TAG, "cue=%u dropped: older than current cue", (unsigned)cue.cue_id);
+                    continue;
+                }
+                output.cue_applied = true;
+                output.last_target_us = cue.target_time_us;
+                if (cue.pattern == PATTERN_OFF) {
+                    leds_off();
+                    output.solid_active = false;
+                } else {
+                    /* End time stays tied to the cue, even if it arrived late. */
+                    output.solid_end_us = cue.target_time_us + (uint64_t)cue.duration_ms * 1000;
+                    if (cue_time_reached(output.solid_end_us, now_us, clock.offset_us)) {
+                        leds_off();
+                        output.solid_active = false;
+                    } else {
+                        leds_set_rgb(cue.r, cue.g, cue.b);
+                        output.solid_active = true;
+                    }
+                }
             }
         }
         vTaskDelayUntil(&last_wake, pdMS_TO_TICKS(CUE_TASK_PERIOD_MS));
@@ -236,6 +278,9 @@ static void radio_task(void *arg)
 
 esp_err_t wristband_start(void)
 {
+    /* Initialise before the cue task starts; only that task changes the LEDs. */
+    ESP_RETURN_ON_ERROR(leds_init(), TAG, "initialise LEDs");
+
     rx_queue = xQueueCreate(RX_QUEUE_LENGTH, sizeof(received_packet_t));
     ESP_RETURN_ON_FALSE(rx_queue != NULL, ESP_ERR_NO_MEM, TAG, "create receive queue");
 

@@ -11,19 +11,25 @@ bool cue_schedule_add(cue_schedule_t *schedule, const proto_cue_t *cue)
     return true;
 }
 
-bool cue_schedule_pop_due(cue_schedule_t *schedule, int64_t local_time_us,
-                          int64_t offset_us, proto_cue_t *cue_out)
+bool cue_time_reached(uint64_t target_us, int64_t local_time_us, int64_t offset_us)
 {
     if (local_time_us < 0 || offset_us < -local_time_us) {
         return false;
     }
 
-    /* Saturate rather than overflow when estimating conductor time. */
-    int64_t conductor_time_us = offset_us > INT64_MAX - local_time_us
-                                    ? INT64_MAX : local_time_us + offset_us;
+    /* Both positive terms fit in uint64_t, even if their sum exceeds INT64_MAX. */
+    uint64_t conductor_time_us = offset_us >= 0
+                                     ? (uint64_t)local_time_us + (uint64_t)offset_us
+                                     : (uint64_t)(local_time_us + offset_us);
+    return target_us <= conductor_time_us;
+}
+
+bool cue_schedule_pop_due(cue_schedule_t *schedule, int64_t local_time_us,
+                          int64_t offset_us, proto_cue_t *cue_out)
+{
     size_t earliest = schedule->count;
     for (size_t i = 0; i < schedule->count; i++) {
-        if (schedule->cues[i].target_time_us <= (uint64_t)conductor_time_us &&
+        if (cue_time_reached(schedule->cues[i].target_time_us, local_time_us, offset_us) &&
             (earliest == schedule->count ||
              schedule->cues[i].target_time_us < schedule->cues[earliest].target_time_us)) {
             earliest = i;

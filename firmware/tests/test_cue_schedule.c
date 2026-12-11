@@ -48,6 +48,14 @@ static void test_updated_offset(void)
     assert(result.cue_id == 5);
 }
 
+static void test_solid_end_time(void)
+{
+    /* A 500 ms cue starting at 1 s ends at 1.5 s in conductor time. */
+    uint64_t end_us = 1000000 + 500 * 1000;
+    assert(!cue_time_reached(end_us, 1399999, 100000));
+    assert(cue_time_reached(end_us, 1400000, 100000));
+}
+
 static void test_capacity_and_invalid_time(void)
 {
     cue_schedule_t schedule = {0};
@@ -80,6 +88,7 @@ int main(void)
     test_timing_and_order();
     test_negative_offset_and_late_cue();
     test_updated_offset();
+    test_solid_end_time();
     test_capacity_and_invalid_time();
     test_overflow_boundary();
     puts("cue schedule tests passed");
