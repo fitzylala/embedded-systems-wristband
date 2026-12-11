@@ -23,10 +23,11 @@ static const char *TAG = "wristband";
 
 /* Copy the packet and the measurements taken when it arrived. */
 typedef struct {
-    uint8_t bytes[sizeof(proto_beacon_t)];
+    uint8_t bytes[sizeof(proto_cue_t)];
+    size_t len;
     int8_t rssi;
     int64_t received_at_us;
-} received_beacon_t;
+} received_packet_t;
 
 static QueueHandle_t rx_queue;
 
@@ -37,12 +38,13 @@ static void receive_callback(const esp_now_recv_info_t *info,
     /* Timestamp before queueing: task scheduling may add extra delay. */
     int64_t received_at_us = esp_timer_get_time();
     if (info == NULL || info->rx_ctrl == NULL || data == NULL ||
-        len != (int)sizeof(proto_beacon_t)) {
+        (len != (int)sizeof(proto_beacon_t) && len != (int)sizeof(proto_cue_t))) {
         return;
     }
 
-    received_beacon_t received;
-    memcpy(received.bytes, data, sizeof(received.bytes));
+    received_packet_t received = {0};
+    received.len = (size_t)len;
+    memcpy(received.bytes, data, received.len);
     received.rssi = info->rx_ctrl->rssi;
     received.received_at_us = received_at_us;
     /* A full queue drops this packet rather than blocking the Wi-Fi task. */
@@ -52,7 +54,7 @@ static void receive_callback(const esp_now_recv_info_t *info,
 static void radio_task(void *arg)
 {
     unsigned long count = 0;
-    received_beacon_t received;
+    received_packet_t received;
     bool clock_ready = false;
     uint64_t last_conductor_time_us = 0;
     int64_t filtered_offset_us = 0;
@@ -61,8 +63,21 @@ static void radio_task(void *arg)
         /* Sleep until the callback puts a packet in the queue. */
         if (xQueueReceive(rx_queue, &received, portMAX_DELAY) == pdTRUE) {
             proto_type_t type;
-            if (!proto_validate(received.bytes, sizeof(received.bytes), &type) ||
-                type != PKT_BEACON) {
+            if (!proto_validate(received.bytes, received.len, &type)) {
+                continue;
+            }
+
+            if (type == PKT_CUE) {
+                proto_cue_t cue;
+                memcpy(&cue, received.bytes, sizeof(cue));
+                ESP_LOGI(TAG, "cue=%u pattern=%u RGB=(%u,%u,%u) target=%" PRIu64
+                         " us duration=%u ms",
+                         (unsigned)cue.cue_id, (unsigned)cue.pattern,
+                         (unsigned)cue.r, (unsigned)cue.g, (unsigned)cue.b,
+                         cue.target_time_us, (unsigned)cue.duration_ms);
+                continue;
+            }
+            if (type != PKT_BEACON) {
                 continue;
             }
 
@@ -98,7 +113,7 @@ static void radio_task(void *arg)
 
 esp_err_t wristband_start(void)
 {
-    rx_queue = xQueueCreate(RX_QUEUE_LENGTH, sizeof(received_beacon_t));
+    rx_queue = xQueueCreate(RX_QUEUE_LENGTH, sizeof(received_packet_t));
     ESP_RETURN_ON_FALSE(rx_queue != NULL, ESP_ERR_NO_MEM, TAG, "create receive queue");
 
     TaskHandle_t task = NULL;
@@ -117,6 +132,6 @@ esp_err_t wristband_start(void)
         return err;
     }
 
-    ESP_LOGI(TAG, "Listening for beacons on channel %d", ESPNOW_CHANNEL);
+    ESP_LOGI(TAG, "Listening for beacons and cues on channel %d", ESPNOW_CHANNEL);
     return ESP_OK;
 }
