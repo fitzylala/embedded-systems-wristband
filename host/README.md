@@ -1,0 +1,96 @@
+i# Host app
+
+A laptop app that controls and monitors the **conductor** ESP32 over USB serial. The laptop never talks to the wristbands directly. It sees them through the reports the conductor forwards.
+
+## Running it
+
+Needs Python 3.9 or newer. Tkinter is included with the standard Windows and macOS installers.
+
+```
+python -m pip install -r requirements.txt
+python host_app.py
+```
+
+Close any serial monitor (`idf.py monitor`, or the ESP-IDF extension's monitor) first: only one program can use the port at a time.
+
+## Files
+
+| File | Contents |
+| --- | --- |
+| `host_app.py` | The window (Tkinter). Run this. The cue presets are defined at the top. |
+| `conductor_link.py` | The serial connection and the JSON protocol. No UI code. |
+
+`conductor_link.py` has two layers. `SerialTransport` only moves bytes over the USB port. `ConductorLink` handles the protocol and works with any transport that has `read`, `write` and `close`, so a Wi-Fi (TCP) transport could be added later without changing the UI.
+
+## The window
+
+- **Connection bar:** port, Connect/Disconnect, and a status line: whether the conductor sees the laptop, and how long since the last message. If no `status` message arrives for 3 s it shows "conductor silent". **Larger text** (top right) makes everything bigger, e.g. for a projector.
+- **Show:** Start and Stop, plus the conductor's latest status (show state, whether it sees the host, beacons and cues sent). A note underneath explains blank or grey values (not connected, waiting for the first status, or out of date).
+- **Cue:** pattern, colour, lead time, sections, ripple step and duration, then Send cue. The preset buttons send ready-made cues in one click. TX power sets the conductor's transmit power, which sets how big the "venue" is for presence sensing.
+- **Wristbands:** one row per wristband report: RSSI, presence state (IN green, LEAVING amber, OUT red), clock offset, missed frames and time since its last report. Rows go grey after 10 s without a report.
+- **Log:** commands sent, each marked ✓ when acked, ✗ with the reason if it failed, or "no ack" after 2 s. Acks show the round-trip time, from writing the command to receiving the ack, e.g. `✓ ok (12 ms)`. Changes are logged with a time as they happen: connection lost and back, conductor silent and back, show state, the conductor losing or regaining the host, and each wristband appearing, changing state (IN, LEAVING, OUT) or going quiet. Lines that are not protocol messages (`ESP_LOG` output) are hidden unless "show raw lines" is ticked.
+
+## Disconnects
+
+The show does not depend on the laptop. If the app is closed or the cable is pulled:
+
+- The conductor stops receiving heartbeats, reports `"host": false` after 3 s and runs its stored default show.
+- The app stays open, greys out the last known data, disables the command buttons, and retries the same port every 2 s.
+- When the port is back, the app reconnects by itself and the conductor sends its status again.
+
+The app opens the port with DTR and RTS held low, so connecting or reconnecting does not reset the conductor.
+
+Note: the conductor is powered by the same USB cable. To show the show carrying on without the laptop, power the conductor from a power bank, or simply close the app.
+
+## Protocol
+
+USB serial, 115200 baud, 8N1. One JSON object per line, ending in `\n`. Any line that is not a JSON object with a `"type"` field is treated as log output and ignored by the protocol.
+
+### Laptop → conductor
+
+Every command except `heartbeat` has an `id`, which counts up from 1. The conductor answers each one with an `ack` carrying the same `id`.
+
+| Command | Example |
+| --- | --- |
+| Start the show | `{"id":1,"cmd":"start"}` |
+| Stop the show | `{"id":2,"cmd":"stop"}` |
+| Light cue | `{"id":3,"cmd":"cue","pattern":"ripple","rgb":[0,0,255],"sections":[0,1,2,3],"delay_ms":500,"ripple_step_ms":150,"duration_ms":1000}` |
+| Change a setting | `{"id":4,"cmd":"set","param":"tx_power","value":8}` |
+| Heartbeat (every 1 s, no ack) | `{"cmd":"heartbeat"}` |
+
+Cue fields:
+
+| Field | Meaning |
+| --- | --- |
+| `pattern` | `off`, `solid`, `flash` or `ripple` (`proto_pattern_t`) |
+| `rgb` | Logical colour, each 0-255, before each LED backend's own correction |
+| `sections` | Section numbers that play the cue, counted from 0. Section n is bit n of the CUE packet's `section_mask`. In a ripple, section n starts `n × ripple_step_ms` later |
+| `delay_ms` | Lead time: the cue's target time is this far after the conductor receives the command |
+| `ripple_step_ms` | Optional. Delay per section for `ripple`. Conductor default if missing |
+| `duration_ms` | Optional. How long the cue lasts. Conductor default if missing |
+
+Settings:
+
+| `param` | `value` |
+| --- | --- |
+| `tx_power` | Whole dBm, 2-20. The conductor multiplies by 4 for `esp_wifi_set_max_tx_power`, which takes quarter-dBm units |
+
+### Conductor → laptop
+
+| Message | When | Example |
+| --- | --- | --- |
+| `ack` | After each command with an `id` | `{"type":"ack","id":3,"ok":true}` |
+| `ack` (failed) | | `{"type":"ack","id":3,"ok":false,"error":"unknown pattern"}` |
+| `status` | Every 1 s, and straight away when the host reconnects | `{"type":"status","show":"running","host":true,"beacons_sent":1520,"cues_sent":42}` |
+| `band` | For each wristband STATUS reply received | `{"type":"band","dev":"A3F2","rssi":-58,"state":"IN","offset_us":140,"missed":0}` |
+
+- `host` is `false` when no heartbeat has arrived for 3 s.
+- `dev` is the wristband's 2-byte `device_id` as 4 hex digits.
+- `state` is `IN`, `LEAVING` or `OUT` (`proto_presence_t`).
+
+### To confirm with the conductor's author
+
+These two follow the defaults above, but the spec does not fix them:
+
+1. Sections are numbered from 0 (no conversion to `section_mask` bits).
+2. `tx_power` is in whole dBm.
