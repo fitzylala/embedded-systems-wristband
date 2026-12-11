@@ -1,0 +1,22 @@
+menu "Wristband project"
+
+    choice WB_ROLE
+        prompt "Board role"
+        default WB_ROLE_WRISTBAND
+        help
+            Which firmware this board runs. One board is the conductor
+            (plugged into the laptop); every other board is a wristband.
+
+        config WB_ROLE_CONDUCTOR
+            bool "Conductor"
+            help
+                Broadcasts beacons and light cues; talks to the host app
+                over USB serial.
+
+        config WB_ROLE_WRISTBAND
+            bool "Wristband"
+            help
+                Receives beacons and cues and plays them on its LEDs.
+    endchoice
+
+endmenu
