@@ -68,6 +68,7 @@ typedef struct {
 
 static QueueHandle_t rx_queue;
 static QueueHandle_t cue_queue;
+static TaskHandle_t cue_task_handle;
 static portMUX_TYPE clock_lock = portMUX_INITIALIZER_UNLOCKED;
 static clock_snapshot_t shared_clock;
 
@@ -77,6 +78,11 @@ static clock_snapshot_t clock_read(void)
     clock_snapshot_t snapshot = shared_clock;
     portEXIT_CRITICAL(&clock_lock);
     return snapshot;
+}
+
+static void wake_cue_task(void *arg)
+{
+    xTaskNotifyGive((TaskHandle_t)arg);
 }
 
 static void reset_cues_on_restart(clock_snapshot_t clock, uint32_t *generation,
@@ -95,16 +101,31 @@ static void reset_cues_on_restart(clock_snapshot_t clock, uint32_t *generation,
 
 static void cue_task(void *arg)
 {
+    /* Wait until startup has completed before creating the timer. */
+    ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
+    esp_timer_handle_t wake_timer;
+    const esp_timer_create_args_t timer_args = {
+        .callback = wake_cue_task,
+        .arg = xTaskGetCurrentTaskHandle(),
+        .name = "cue_wakeup",
+    };
+    ESP_ERROR_CHECK(esp_timer_create(&timer_args, &wake_timer));
+
     cue_schedule_t schedule = {0};
     uint32_t generation = 0;
     cue_output_state_t output = {0};
-    TickType_t last_wake = xTaskGetTickCount();
+    int64_t next_frame_us = esp_timer_get_time();
     bool debug_level = false;
 
     for (;;) {
-        /* One edge per cycle lets a logic analyser measure frame timing. */
-        debug_level = !debug_level;
-        gpio_set_level(DEBUG_PIN, debug_level);
+        int64_t now_us = esp_timer_get_time();
+        if (now_us >= next_frame_us) {
+            /* Keep the debug signal at 20 ms, even when cues wake the task. */
+            debug_level = !debug_level;
+            gpio_set_level(DEBUG_PIN, debug_level);
+            int64_t period_us = CUE_TASK_PERIOD_MS * 1000;
+            next_frame_us += ((now_us - next_frame_us) / period_us + 1) * period_us;
+        }
         clock_snapshot_t clock = clock_read();
         reset_cues_on_restart(clock, &generation, &schedule, &output);
 
@@ -128,7 +149,7 @@ static void cue_task(void *arg)
         bool colour_changed = false;
         if (clock.ready) {
             proto_cue_t cue;
-            int64_t now_us = esp_timer_get_time();
+            now_us = esp_timer_get_time();
             if (output.solid_active &&
                 cue_time_reached(output.solid_end_us, now_us, clock.offset_us)) {
                 output.solid_active = false;
@@ -171,7 +192,23 @@ static void cue_task(void *arg)
             leds_off();
             output.led_on = false;
         }
-        vTaskDelayUntil(&last_wake, pdMS_TO_TICKS(CUE_TASK_PERIOD_MS));
+        /* Wake for the next frame, cue, or end of the current colour. */
+        now_us = esp_timer_get_time();
+        uint64_t delay_us = now_us < next_frame_us ? (uint64_t)(next_frame_us - now_us) : 1;
+        if (clock.ready) {
+            for (size_t i = 0; i < schedule.count; i++) {
+                uint64_t cue_delay = cue_time_until(schedule.cues[i].target_time_us,
+                                                    now_us, clock.offset_us);
+                if (cue_delay < delay_us) delay_us = cue_delay;
+            }
+            if (output.solid_active) {
+                uint64_t end_delay = cue_time_until(output.solid_end_us, now_us, clock.offset_us);
+                if (end_delay < delay_us) delay_us = end_delay;
+            }
+        }
+        esp_timer_stop(wake_timer); /* It may already have fired. */
+        ESP_ERROR_CHECK(esp_timer_start_once(wake_timer, delay_us > 0 ? delay_us : 1));
+        ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
     }
 }
 
@@ -252,6 +289,7 @@ static void radio_task(void *arg)
                     ESP_LOGW(TAG, "cue=%u dropped: cue queue full", (unsigned)cue.cue_id);
                     continue;
                 }
+                xTaskNotifyGive(cue_task_handle);
                 recent_cues[next_cue_slot] = key;
                 next_cue_slot = (next_cue_slot + 1) % RECENT_CUES_LENGTH;
                 if (recent_count < RECENT_CUES_LENGTH) {
@@ -295,6 +333,7 @@ static void radio_task(void *arg)
             portENTER_CRITICAL(&clock_lock);
             shared_clock = (clock_snapshot_t){true, filtered_offset_us, clock_generation};
             portEXIT_CRITICAL(&clock_lock);
+            xTaskNotifyGive(cue_task_handle);
             count++;
 
             /* Report the first beacon, then about once a second. */
@@ -329,7 +368,6 @@ esp_err_t wristband_start(void)
         return ESP_ERR_NO_MEM;
     }
 
-    TaskHandle_t cue_task_handle = NULL;
     if (xTaskCreatePinnedToCore(cue_task, "cue", CUE_TASK_STACK, NULL,
                                 CUE_TASK_PRIORITY, &cue_task_handle, RADIO_TASK_CORE) != pdPASS) {
         vQueueDelete(cue_queue);
@@ -375,5 +413,6 @@ esp_err_t wristband_start(void)
 
     ESP_LOGI(TAG, "Listening for beacons and cues on channel %d", ESPNOW_CHANNEL);
     ESP_LOGI(TAG, "Section: %d", CONFIG_WB_SECTION);
+    xTaskNotifyGive(cue_task_handle);
     return ESP_OK;
 }

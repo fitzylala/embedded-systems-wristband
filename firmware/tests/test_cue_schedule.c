@@ -18,6 +18,8 @@ static void test_timing_and_order(void)
 
     /* With offset +100, local time 900 corresponds to conductor time 1000. */
     assert(!cue_schedule_pop_due(&schedule, 899, 100, &result));
+    assert(cue_time_until(1000, 899, 100) == 1);
+    assert(cue_time_until(1000, 900, 100) == 0);
     assert(cue_schedule_pop_due(&schedule, 900, 100, &result));
     assert(result.cue_id == 2);
     assert(!cue_schedule_pop_due(&schedule, 1899, 100, &result));
@@ -33,6 +35,7 @@ static void test_negative_offset_and_late_cue(void)
     assert(cue_schedule_add(&schedule, &item));
     assert(!cue_schedule_pop_due(&schedule, 100, -200, &result));
     assert(!cue_schedule_pop_due(&schedule, 1199, -200, &result));
+    assert(cue_time_until(1000, 1199, -200) == 1);
     assert(cue_schedule_pop_due(&schedule, 1500, -200, &result));
     assert(result.cue_id == 3);
 }
