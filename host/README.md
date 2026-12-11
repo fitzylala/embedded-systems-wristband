@@ -24,11 +24,11 @@ Close any serial monitor (`idf.py monitor`, or the ESP-IDF extension's monitor) 
 
 ## The window
 
-- **Connection bar:** port, Connect/Disconnect, and a status line: whether the conductor sees the laptop, and how long since the last message. If no `status` message arrives for 3 s it shows "conductor silent".
-- **Show:** Start and Stop, plus the conductor's latest status (show state, whether it sees the host, beacons and cues sent).
+- **Connection bar:** port, Connect/Disconnect, and a status line: whether the conductor sees the laptop, and how long since the last message. If no `status` message arrives for 3 s it shows "conductor silent". **Larger text** (top right) makes everything bigger, e.g. for a projector.
+- **Show:** Start and Stop, plus the conductor's latest status (show state, whether it sees the host, beacons and cues sent). A note underneath explains blank or grey values (not connected, waiting for the first status, or out of date).
 - **Cue:** pattern, colour, lead time, sections, ripple step and duration, then Send cue. The preset buttons send ready-made cues in one click. TX power sets the conductor's transmit power, which sets how big the "venue" is for presence sensing.
 - **Wristbands:** one row per wristband report: RSSI, presence state (IN green, LEAVING amber, OUT red), clock offset, missed frames and time since its last report. Rows go grey after 10 s without a report.
-- **Log:** commands sent, each marked ✓ when acked, ✗ with the reason if it failed, or "no ack" after 2 s. Lines that are not protocol messages (`ESP_LOG` output) are hidden unless "show raw lines" is ticked.
+- **Log:** commands sent, each marked ✓ when acked, ✗ with the reason if it failed, or "no ack" after 2 s. Acks show the round-trip time, from writing the command to receiving the ack, e.g. `✓ ok (12 ms)`. Changes are logged with a time as they happen: connection lost and back, conductor silent and back, show state, the conductor losing or regaining the host, and each wristband appearing, changing state (IN, LEAVING, OUT) or going quiet. Lines that are not protocol messages (`ESP_LOG` output) are hidden unless "show raw lines" is ticked.
 
 ## Disconnects
 

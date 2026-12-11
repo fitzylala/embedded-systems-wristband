@@ -22,6 +22,7 @@ import json
 import queue
 import re
 import threading
+import time
 
 import serial
 import serial.tools.list_ports
@@ -86,10 +87,11 @@ class ConductorLink:
     """
     The host protocol over one transport.
 
-    Items put on `events`:
-      ("msg", dict)   a JSON message from the conductor (has a "type" field)
-      ("raw", str)    any other line, e.g. ESP_LOG output
-      ("lost", str)   the connection failed; the link is finished, make a new one
+    Items put on `events` are (kind, data, t), where t is time.monotonic() when
+    the line arrived (so reply times are not skewed by how often the UI checks):
+      ("msg", dict, t)   a JSON message from the conductor (has a "type" field)
+      ("raw", str, t)    any other line, e.g. ESP_LOG output
+      ("lost", str, t)   the connection failed; the link is finished, make a new one
 
     Command methods return the command's id (used to match its ack), or None
     if the connection has already failed.
@@ -126,6 +128,7 @@ class ConductorLink:
                 buf = b""
 
     def _handle_line(self, raw: bytes):
+        t = time.monotonic()
         text = _ANSI.sub("", raw.decode("utf-8", errors="replace")).strip()
         if not text:
             return
@@ -135,9 +138,9 @@ class ConductorLink:
             except ValueError:
                 msg = None
             if isinstance(msg, dict) and "type" in msg:
-                self.events.put(("msg", msg))
+                self.events.put(("msg", msg, t))
                 return
-        self.events.put(("raw", text))
+        self.events.put(("raw", text, t))
 
     def _report_lost(self, err):
         """Post one "lost" event, unless we are closing on purpose."""
@@ -147,7 +150,7 @@ class ConductorLink:
             if self._lost:
                 return
             self._lost = True
-        self.events.put(("lost", str(err) or type(err).__name__))
+        self.events.put(("lost", str(err) or type(err).__name__, time.monotonic()))
 
     # -- sending (called from the UI thread)
     def _send(self, obj: dict) -> bool:

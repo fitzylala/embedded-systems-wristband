@@ -24,6 +24,7 @@ import queue
 import time
 import tkinter as tk
 from tkinter import colorchooser, ttk
+from tkinter import font as tkfont
 
 from conductor_link import (PATTERNS, ConductorLink, SerialTransport, find_board_port,
                             list_ports)
@@ -40,6 +41,7 @@ STATUS_TIMEOUT_S = 3.0         # no status this long: "conductor silent"
 ACK_TIMEOUT_S = 2.0            # no ack this long: "no ack"
 BAND_STALE_S = 10.0            # wristband row greyed after this long
 LOG_MAX_LINES = 500
+LARGE_TEXT_FACTOR = 1.35       # "Larger text" button, e.g. for a projector
 
 TX_POWER_RANGE = (2, 20)       # dBm
 LEAD_RANGE = (0, 10000)        # ms
@@ -59,8 +61,9 @@ PRESETS = [
 # Colours
 BG, CARD, TEXT, DIM, STALE = "#16161d", "#23232d", "#eeeeee", "#8a8a99", "#55555f"
 BUTTON, BUTTON_HOVER, BORDER = "#34344a", "#44445e", "#4a4a5e"
-GOOD, WARN, BAD = "#6fdc8c", "#ffc861", "#ff7a7a"
+GOOD, WARN, BAD, ACCENT = "#6fdc8c", "#ffc861", "#ff7a7a", "#5b8def"
 STATE_COLOURS = {"IN": GOOD, "LEAVING": WARN, "OUT": BAD}
+STATE_LOG_TAGS = {"IN": "ok", "LEAVING": "warn", "OUT": "err"}
 
 
 class App(tk.Tk):
@@ -81,6 +84,13 @@ class App(tk.Tk):
         self.cue_rgb = (0, 0, 255)
         self.command_widgets: list[ttk.Widget] = []  # disabled while disconnected
 
+        # Last values seen, so the log can record changes rather than every message.
+        self.conductor_silent = False
+        self.last_show: str | None = None
+        self.band_state: dict[str, str] = {}
+        self.band_stale: set[str] = set()
+
+        self._setup_fonts()
         self._setup_style()
         self._build_connection_bar()
         middle = tk.Frame(self, bg=BG)
@@ -99,9 +109,68 @@ class App(tk.Tk):
             self.after(200, self.toggle_connect)  # connect straight away if a board is found
 
     # =============================================================== layout
+    def _setup_fonts(self):
+        """Every font is a named font, so "Larger text" can resize them all at once."""
+        self.fonts = {name: tkfont.nametofont(name) for name in
+                      ("TkDefaultFont", "TkTextFont", "TkHeadingFont")}
+        self.fonts["title"] = tkfont.Font(family="Segoe UI", size=11, weight="bold")
+        self.fonts["log"] = tkfont.Font(family="Consolas", size=9)
+        self.fonts["dot"] = tkfont.Font(family="Segoe UI", size=13)
+        self.base_font_sizes = {k: f.cget("size") for k, f in self.fonts.items()}
+        self.large_text = False
+
+    def toggle_large_text(self):
+        self.large_text = not self.large_text
+        factor = LARGE_TEXT_FACTOR if self.large_text else 1.0
+        for key, f in self.fonts.items():
+            f.configure(size=round(self.base_font_sizes[key] * factor))
+        self.style.configure("Treeview", rowheight=self._row_height())
+        self._draw_ticks()
+        self.text_btn.config(text="Normal text" if self.large_text else "Larger text")
+
+    def _row_height(self):
+        return self.fonts["TkDefaultFont"].metrics("linespace") + 8
+
+    def _setup_tick_indicator(self, style):
+        """Checkboxes: a filled box with a tick, instead of the theme's ☒ cross."""
+        self.tick_imgs = {k: tk.PhotoImage(master=self) for k in
+                          ("off", "on", "off_dis", "on_dis")}
+        self._draw_ticks()
+        style.element_create("Tick.indicator", "image", self.tick_imgs["off"],
+                             ("disabled", "selected", self.tick_imgs["on_dis"]),
+                             ("disabled", self.tick_imgs["off_dis"]),
+                             ("selected", self.tick_imgs["on"]),
+                             padding=(0, 0, 5, 0))
+        style.layout("Card.TCheckbutton", [("Checkbutton.padding", {"sticky": "nswe", "children": [
+            ("Tick.indicator", {"side": "left", "sticky": ""}),
+            ("Checkbutton.label", {"side": "left", "sticky": "nswe"})]})])
+
+    def _draw_ticks(self):
+        """(Re)draw the checkbox images at a size that matches the current text."""
+        size = max(12, round(self.fonts["TkDefaultFont"].metrics("linespace") * 0.8))
+        thick = max(2, size // 7)
+        looks = {"off": (CARD, BORDER, None), "on": (ACCENT, ACCENT, TEXT),
+                 "off_dis": (CARD, "#30303c", None), "on_dis": ("#30303c", "#30303c", STALE)}
+        tick = ((0.22, 0.52), (0.42, 0.72), (0.78, 0.30))  # a ✓ as two strokes
+        for key, (fill, edge, mark) in looks.items():
+            img = self.tick_imgs[key]
+            img.blank()
+            img.configure(width=size, height=size)
+            img.put(edge, to=(0, 0, size, size))
+            img.put(fill, to=(1, 1, size - 1, size - 1))
+            if not mark:
+                continue
+            for (x0, y0), (x1, y1) in zip(tick, tick[1:]):
+                steps = size * 2
+                for i in range(steps + 1):
+                    x = round((x0 + (x1 - x0) * i / steps) * size - thick / 2)
+                    y = round((y0 + (y1 - y0) * i / steps) * size - thick / 2)
+                    img.put(mark, to=(x, y, x + thick, y + thick))
+
     def _setup_style(self):
-        style = ttk.Style(self)
+        style = self.style = ttk.Style(self)
         style.theme_use("clam")
+        self._setup_tick_indicator(style)
         style.configure(".", background=BG, foreground=TEXT, fieldbackground=CARD)
         style.configure("TLabel", background=BG, foreground=TEXT)
         style.configure("Card.TFrame", background=CARD)
@@ -116,7 +185,7 @@ class App(tk.Tk):
                   lightcolor=[("disabled", CARD)], darkcolor=[("disabled", CARD)],
                   bordercolor=[("disabled", "#30303c")])
         style.configure("Title.TLabel", background=CARD, foreground=TEXT,
-                        font=("Segoe UI", 11, "bold"))
+                        font=self.fonts["title"])
         style.configure("Card.TCheckbutton", background=CARD, foreground=TEXT)
         style.map("Card.TCheckbutton", background=[("active", CARD)])
         style.configure("TCheckbutton", background=BG, foreground=TEXT)
@@ -129,14 +198,18 @@ class App(tk.Tk):
                   foreground=[("disabled", STALE), ("readonly", TEXT)],
                   selectbackground=[("readonly", CARD)], selectforeground=[("readonly", TEXT)],
                   arrowcolor=[("disabled", STALE)])
+        # The port box is locked while connected, but its name must stay readable.
+        style.map("Port.TCombobox", foreground=[("disabled", TEXT)],
+                  fieldbackground=[("disabled", BG)], arrowcolor=[("disabled", STALE)])
         self.option_add("*TCombobox*Listbox.background", CARD)
         self.option_add("*TCombobox*Listbox.foreground", TEXT)
         style.map("TEntry", foreground=[("disabled", STALE)])
         style.map("Card.TCheckbutton", foreground=[("disabled", STALE)])
         style.configure("TEntry", fieldbackground=CARD, foreground=TEXT, insertcolor=TEXT)
         style.configure("Treeview", background=CARD, fieldbackground=CARD, foreground=TEXT,
-                        rowheight=22)
+                        rowheight=self._row_height())
         style.configure("Treeview.Heading", background="#2e2e3a", foreground=TEXT)
+        style.map("Treeview.Heading", background=[("active", BUTTON_HOVER)])
         style.configure("Vertical.TScrollbar", background=BUTTON, troughcolor=CARD,
                         bordercolor=CARD, arrowcolor=TEXT, lightcolor=BUTTON, darkcolor=BUTTON)
 
@@ -154,13 +227,15 @@ class App(tk.Tk):
         ttk.Label(bar, text="Port").pack(side="left")
         self.port_var = tk.StringVar(value=find_board_port())
         self.port_box = ttk.Combobox(bar, textvariable=self.port_var, width=10,
-                                     values=list_ports())
+                                     values=list_ports(), style="Port.TCombobox")
         self.port_box.pack(side="left", padx=(6, 2))
         ttk.Button(bar, text="↻", width=3, command=self.refresh_ports).pack(side="left")
         self.connect_btn = ttk.Button(bar, text="Connect", command=self.toggle_connect)
         self.connect_btn.pack(side="left", padx=(6, 12))
-        self.dot = tk.Label(bar, text="●", bg=BG, fg=DIM, font=("Segoe UI", 13))
+        self.dot = tk.Label(bar, text="●", bg=BG, fg=DIM, font=self.fonts["dot"])
         self.dot.pack(side="left")
+        self.text_btn = ttk.Button(bar, text="Larger text", command=self.toggle_large_text)
+        self.text_btn.pack(side="right")
         self.conn_label = ttk.Label(bar, text="Not connected", foreground=DIM)
         self.conn_label.pack(side="left", padx=6)
 
@@ -187,6 +262,9 @@ class App(tk.Tk):
             v = ttk.Label(grid, textvariable=self.status_vars[key], style="Card.TLabel")
             v.grid(row=row, column=1, sticky="w", padx=(12, 0))
             self.status_value_labels.append(v)
+        # Explains the "–" values: waiting, silent, or last known.
+        self.status_hint = ttk.Label(body, style="Dim.TLabel", justify="left")
+        self.status_hint.pack(anchor="w", pady=(8, 0))
 
     def _build_cue_panel(self, parent):
         frame, body = self._card(parent, "Cue")
@@ -286,6 +364,12 @@ class App(tk.Tk):
             self.bands.tag_configure(state, foreground=colour)
         self.bands.tag_configure("stale", foreground=STALE)
         self.bands.pack(fill="both", expand=True)
+        # Shown over the empty table until the first wristband report arrives.
+        self.band_empty = tk.Label(body, bg=CARD, fg=DIM, justify="center",
+                                   font=self.fonts["TkDefaultFont"],
+                                   text="No wristband reports yet\nThey appear when the "
+                                        "conductor forwards wristband status replies")
+        self.band_empty.place(in_=self.bands, relx=0.5, rely=0.6, anchor="center")
 
     def _build_log(self):
         frame, body = self._card(self, "Log")
@@ -295,7 +379,8 @@ class App(tk.Tk):
                         style="Card.TCheckbutton", command=self._apply_raw_filter
                         ).place(relx=1.0, y=0, anchor="ne")
         self.log = tk.Text(body, height=9, bg=CARD, fg=TEXT, insertbackground=TEXT,
-                           relief="flat", font=("Consolas", 9), wrap="none", state="disabled")
+                           relief="flat", font=self.fonts["log"], wrap="none",
+                           state="disabled")
         scroll = ttk.Scrollbar(body, command=self.log.yview)
         self.log.configure(yscrollcommand=scroll.set)
         scroll.pack(side="right", fill="y")
@@ -342,6 +427,7 @@ class App(tk.Tk):
         self.connected_at = time.monotonic()
         self.last_msg_at = None
         self.last_status_at = None
+        self.conductor_silent = False
         self._set_controls_enabled(True)
 
     def _drop_link(self):
@@ -386,13 +472,13 @@ class App(tk.Tk):
         if link:
             try:
                 while True:
-                    kind, data = link.events.get_nowait()
+                    kind, data, received_at = link.events.get_nowait()
                     if kind == "lost":
                         self._on_lost(data)
                         break
-                    self.last_msg_at = time.monotonic()
+                    self.last_msg_at = received_at
                     if kind == "msg":
-                        self._handle_msg(data)
+                        self._handle_msg(data, received_at)
                     else:
                         self._log_line(data, "raw")
             except queue.Empty:
@@ -407,6 +493,17 @@ class App(tk.Tk):
     def _refresh(self):
         now = time.monotonic()
         self._update_conn_label(now)
+        self._update_status_hint(now)
+
+        # Log when the conductor stops sending status (it comes back in _handle_msg).
+        if self.link and not self.conductor_silent and self._since_status(now) > STATUS_TIMEOUT_S:
+            self.conductor_silent = True
+            if self.last_status_at is None:
+                self._log_event(f"No status from the conductor {STATUS_TIMEOUT_S:.0f} s "
+                                f"after connecting", "warn")
+            else:
+                self._log_event(f"Conductor went silent: no status for "
+                                f"{STATUS_TIMEOUT_S:.0f} s", "warn")
 
         # Commands that never got an ack.
         for cmd_id, sent in list(self.pending.items()):
@@ -420,8 +517,28 @@ class App(tk.Tk):
             self.bands.set(dev, "seen", f"{age:.1f} s")
             if age > BAND_STALE_S or not self.link:
                 self.bands.item(dev, tags=("stale",))
+            if age > BAND_STALE_S and self.link and dev not in self.band_stale:
+                self.band_stale.add(dev)
+                self._log_event(f"Wristband {dev} stopped reporting", "warn")
 
         self.after(REFRESH_MS, self._refresh)
+
+    def _since_status(self, now):
+        return now - (self.last_status_at or self.connected_at)
+
+    def _update_status_hint(self, now):
+        """Say why the Show values are blank or grey."""
+        if not self.link:
+            text = ("Last known values" if self.last_status_at else
+                    "Not connected" if not self.want_connected else "Reconnecting…")
+        elif self.last_status_at is None:
+            text = "Waiting for the conductor's\nfirst status message"
+        elif self._since_status(now) > STATUS_TIMEOUT_S:
+            text = f"No status for {self._since_status(now):.0f} s:\nvalues may be out of date"
+        else:
+            text = ""
+        if self.status_hint.cget("text") != text:
+            self.status_hint.config(text=text)
 
     def _update_conn_label(self, now):
         port = self.port_var.get()
@@ -430,7 +547,7 @@ class App(tk.Tk):
         elif not self.link:
             text, colour = f"Disconnected from {port}, retrying…", BAD
         else:
-            since_status = now - (self.last_status_at or self.connected_at)
+            since_status = self._since_status(now)
             last = ("no messages yet" if self.last_msg_at is None
                     else f"last msg {now - self.last_msg_at:.1f} s ago")
             if since_status > STATUS_TIMEOUT_S:
@@ -443,10 +560,14 @@ class App(tk.Tk):
         self.dot.config(fg=colour)
 
     # ===================================================== incoming messages
-    def _handle_msg(self, msg):
+    def _handle_msg(self, msg, received_at):
         kind = msg.get("type")
         if kind == "status":
-            self.last_status_at = time.monotonic()
+            self.last_status_at = received_at
+            if self.conductor_silent:
+                self.conductor_silent = False
+                self._log_event("Conductor status is back", "ok")
+            self._log_status_changes(msg)
             self.host_seen = msg.get("host")
             for key, var in self.status_vars.items():
                 value = msg.get(key, "–")
@@ -459,18 +580,48 @@ class App(tk.Tk):
             self._update_band(msg)
         elif kind == "ack":
             cmd_id = msg.get("id")
-            if self.pending.pop(cmd_id, None) is None:
+            sent_at = self.pending.pop(cmd_id, None)
+            if sent_at is None:
                 self._log_line(f"← ack for unknown command #{cmd_id}", "warn")
-            elif msg.get("ok"):
-                self._mark_ack(cmd_id, "  ✓ ok", "ok")
+                return
+            # Round trip: command written to the port -> ack line received.
+            ms = f"({(received_at - sent_at) * 1000:.0f} ms)"
+            if msg.get("ok"):
+                self._mark_ack(cmd_id, f"  ✓ ok {ms}", "ok")
             else:
-                self._mark_ack(cmd_id, f"  ✗ {msg.get('error', 'failed')}", "err")
+                self._mark_ack(cmd_id, f"  ✗ {msg.get('error', 'failed')} {ms}", "err")
         else:
             self._log_line(f"← {msg}", "warn")
+
+    def _log_status_changes(self, msg):
+        """Log changes in the conductor's show state and whether it hears the host."""
+        show = msg.get("show")
+        if show is not None and show != self.last_show:
+            if self.last_show is not None:
+                self._log_event(f"Show: {self.last_show} → {show}", None)
+            self.last_show = show
+        host = msg.get("host")
+        if host is False and self.host_seen is not False:
+            self._log_event("Conductor reports it cannot hear the host", "warn")
+        elif host is True and self.host_seen is False:
+            self._log_event("Conductor hears the host again", "ok")
 
     def _update_band(self, msg):
         dev = str(msg.get("dev", "?"))
         state = str(msg.get("state", "?"))
+        rssi = msg.get("rssi", "–")
+        old = self.band_state.get(dev)
+        if old is None:
+            self._log_event(f"Wristband {dev} reporting: {state}, {rssi} dBm",
+                            STATE_LOG_TAGS.get(state))
+            self.band_empty.place_forget()
+        elif state != old:
+            self._log_event(f"Wristband {dev}: {old} → {state} ({rssi} dBm)",
+                            STATE_LOG_TAGS.get(state))
+        elif dev in self.band_stale:
+            self._log_event(f"Wristband {dev} reporting again", "ok")
+        self.band_state[dev] = state
+        self.band_stale.discard(dev)
         offset = msg.get("offset_us")
         values = (dev, msg.get("rssi", "–"), state,
                   "–" if offset is None else f"{offset} µs", msg.get("missed", "–"), "0.0 s")
