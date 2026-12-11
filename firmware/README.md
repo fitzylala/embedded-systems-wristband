@@ -13,9 +13,13 @@ Each board is built as either the conductor or a wristband. The default is wrist
 3. For a wristband, also set **LED type** to **Discrete RGB LEDs** (default) or **Addressable RGB module**.
 4. Save, then build and flash.
 
-Each wristband also has a **Wristband section** setting (0–31, default 0) in
-the same menu. A wristband only plays cues addressed to its section. This is
-currently set at build time; changing it requires rebuilding and flashing.
+Each wristband has a **Wristband section** setting (0–31, default 0) in the
+same menu. A wristband only plays cues addressed to its section.
+
+In the serial monitor, type `status` to see the current section, presence,
+RSSI and clock offset. Type `section 3` (using any number from 0 to 31) to
+save a new section, then restart the wristband to apply it. A saved section
+takes precedence over the SDK configuration setting.
 
 ## Host-side unit tests
 

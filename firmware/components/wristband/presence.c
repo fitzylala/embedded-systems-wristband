@@ -25,17 +25,22 @@ static QueueHandle_t rssi_mailbox;
 static TaskHandle_t task_handle;
 static gptimer_handle_t timer;
 static portMUX_TYPE state_lock = portMUX_INITIALIZER_UNLOCKED;
-static bool can_show;
+static presence_status_t status = {.state = PRESENCE_OUT, .rssi = -100};
 
-bool presence_can_show(void)
+presence_status_t presence_get_status(void)
 {
     portENTER_CRITICAL(&state_lock);
-    bool result = can_show;
+    presence_status_t result = status;
     portEXIT_CRITICAL(&state_lock);
     return result;
 }
 
-static const char *state_name(proto_presence_t state)
+bool presence_can_show(void)
+{
+    return presence_get_status().state != PRESENCE_OUT;
+}
+
+const char *presence_state_name(proto_presence_t state)
 {
     switch (state) {
     case PRESENCE_IN: return "IN";
@@ -58,7 +63,7 @@ static void presence_task(void *arg)
     presence_logic_t presence;
     presence_logic_init(&presence);
     unsigned updates = 0;
-    ESP_LOGI(TAG, "state=%s RSSI_filtered=%ld dBm", state_name(presence.state),
+    ESP_LOGI(TAG, "state=%s RSSI_filtered=%ld dBm", presence_state_name(presence.state),
              (long)presence.filtered_rssi);
 
     for (;;) {
@@ -67,14 +72,12 @@ static void presence_task(void *arg)
         bool got_beacon = xQueueReceive(rssi_mailbox, &sample, 0) == pdTRUE;
         bool changed = presence_logic_update(&presence, got_beacon, sample.rssi,
                                               sample.received_at_us, esp_timer_get_time());
-        if (changed) {
-            portENTER_CRITICAL(&state_lock);
-            can_show = presence.state != PRESENCE_OUT;
-            portEXIT_CRITICAL(&state_lock);
-        }
+        portENTER_CRITICAL(&state_lock);
+        status = (presence_status_t){presence.state, presence.filtered_rssi};
+        portEXIT_CRITICAL(&state_lock);
         updates++;
         if (changed || updates % 10 == 0) {
-            ESP_LOGI(TAG, "state=%s RSSI_filtered=%ld dBm", state_name(presence.state),
+            ESP_LOGI(TAG, "state=%s RSSI_filtered=%ld dBm", presence_state_name(presence.state),
                      (long)presence.filtered_rssi);
         }
     }

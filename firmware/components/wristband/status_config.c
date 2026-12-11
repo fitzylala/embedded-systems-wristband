@@ -1,0 +1,120 @@
+#include "status_config.h"
+
+#include <stdbool.h>
+#include <inttypes.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include "driver/uart.h"
+#include "esp_log.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
+#include "nvs.h"
+#include "presence.h"
+#include "sdkconfig.h"
+#include "wristband.h"
+
+static const char *TAG = "status";
+static uint8_t active_section;
+
+esp_err_t status_config_load(uint8_t *section)
+{
+    *section = CONFIG_WB_SECTION;
+    nvs_handle_t nvs;
+    esp_err_t err = nvs_open("wristband", NVS_READONLY, &nvs);
+    if (err == ESP_ERR_NVS_NOT_FOUND) return ESP_OK;
+    if (err != ESP_OK) return err;
+
+    uint8_t saved;
+    err = nvs_get_u8(nvs, "section", &saved);
+    nvs_close(nvs);
+    if (err == ESP_ERR_NVS_NOT_FOUND) return ESP_OK;
+    if (err != ESP_OK) return err;
+    if (saved <= 31) *section = saved;
+    else ESP_LOGW(TAG, "invalid saved section; using configured default");
+    return ESP_OK;
+}
+
+static esp_err_t save_section(uint8_t section)
+{
+    nvs_handle_t nvs;
+    esp_err_t err = nvs_open("wristband", NVS_READWRITE, &nvs);
+    if (err != ESP_OK) return err;
+    err = nvs_set_u8(nvs, "section", section);
+    if (err == ESP_OK) err = nvs_commit(nvs);
+    nvs_close(nvs);
+    return err;
+}
+
+static void show_status(void)
+{
+    presence_status_t presence = presence_get_status();
+    int64_t offset_us;
+    if (wristband_get_clock_offset(&offset_us)) {
+        ESP_LOGI(TAG, "section=%u state=%s RSSI=%ld dBm offset=%" PRId64 " us",
+                 (unsigned)active_section, presence_state_name(presence.state), (long)presence.rssi, offset_us);
+    } else {
+        ESP_LOGI(TAG, "section=%u state=%s RSSI=%ld dBm clock=waiting",
+                 (unsigned)active_section, presence_state_name(presence.state), (long)presence.rssi);
+    }
+}
+
+static void handle_command(char *line)
+{
+    if (strcmp(line, "status") == 0) {
+        show_status();
+    } else if (strncmp(line, "section ", 8) == 0 && line[8] >= '0' && line[8] <= '9') {
+        char *end;
+        unsigned long section = strtoul(line + 8, &end, 10);
+        if (*end != '\0' || section > 31) {
+            ESP_LOGW(TAG, "section must be 0 to 31");
+            return;
+        }
+        esp_err_t err = save_section((uint8_t)section);
+        if (err == ESP_OK) {
+            ESP_LOGI(TAG, "section %lu saved; restart to apply", section);
+        } else {
+            ESP_LOGE(TAG, "save section: %s", esp_err_to_name(err));
+        }
+    } else {
+        ESP_LOGI(TAG, "commands: status, section 0-31");
+    }
+}
+
+static void status_task(void *arg)
+{
+    char line[32];
+    size_t length = 0;
+    bool too_long = false;
+    for (;;) {
+        uint8_t ch;
+        if (uart_read_bytes(CONFIG_ESP_CONSOLE_UART_NUM, &ch, 1, portMAX_DELAY) != 1) continue;
+        if (ch == '\r' || ch == '\n') {
+            if (too_long) {
+                ESP_LOGW(TAG, "command too long");
+            } else if (length > 0) {
+                line[length] = '\0';
+                handle_command(line);
+            }
+            length = 0;
+            too_long = false;
+        } else if (!too_long && length < sizeof(line) - 1) {
+            line[length++] = (char)ch;
+        } else {
+            too_long = true;
+        }
+    }
+}
+
+esp_err_t status_config_start(uint8_t section)
+{
+    active_section = section;
+    esp_err_t err = uart_driver_install(CONFIG_ESP_CONSOLE_UART_NUM, 256, 0, 0, NULL, 0);
+    if (err != ESP_OK) return err;
+    if (xTaskCreatePinnedToCore(status_task, "status", 4096, NULL, 2, NULL, 0) != pdPASS) {
+        uart_driver_delete(CONFIG_ESP_CONSOLE_UART_NUM);
+        return ESP_ERR_NO_MEM;
+    }
+    ESP_LOGI(TAG, "commands: status, section 0-31");
+    return ESP_OK;
+}

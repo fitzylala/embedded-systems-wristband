@@ -16,6 +16,7 @@
 #include "presence.h"
 #include "protocol.h"
 #include "sdkconfig.h"
+#include "status_config.h"
 
 static const char *TAG = "wristband";
 
@@ -69,6 +70,7 @@ typedef struct {
 static QueueHandle_t rx_queue;
 static QueueHandle_t cue_queue;
 static TaskHandle_t cue_task_handle;
+static uint8_t wristband_section;
 static portMUX_TYPE clock_lock = portMUX_INITIALIZER_UNLOCKED;
 static clock_snapshot_t shared_clock;
 
@@ -78,6 +80,13 @@ static clock_snapshot_t clock_read(void)
     clock_snapshot_t snapshot = shared_clock;
     portEXIT_CRITICAL(&clock_lock);
     return snapshot;
+}
+
+bool wristband_get_clock_offset(int64_t *offset_us)
+{
+    clock_snapshot_t clock = clock_read();
+    *offset_us = clock.offset_us;
+    return clock.ready;
 }
 
 static void wake_cue_task(void *arg)
@@ -255,7 +264,7 @@ static void radio_task(void *arg)
             if (type == PKT_CUE) {
                 proto_cue_t cue;
                 memcpy(&cue, received.bytes, sizeof(cue));
-                if ((cue.section_mask & (UINT32_C(1) << CONFIG_WB_SECTION)) == 0) {
+                if ((cue.section_mask & (UINT32_C(1) << wristband_section)) == 0) {
                     continue;
                 }
                 cue_key_t key = {cue.cue_id, cue.target_time_us};
@@ -276,7 +285,7 @@ static void radio_task(void *arg)
                     continue;
                 }
                 if (cue.pattern == PATTERN_RIPPLE) {
-                    uint64_t delay_us = (uint64_t)CONFIG_WB_SECTION * cue.ripple_step_ms * 1000;
+                    uint64_t delay_us = (uint64_t)wristband_section * cue.ripple_step_ms * 1000;
                     if (cue.target_time_us > (uint64_t)INT64_MAX - delay_us) {
                         ESP_LOGW(TAG, "cue=%u dropped: invalid ripple time", (unsigned)cue.cue_id);
                         continue;
@@ -349,6 +358,8 @@ static void radio_task(void *arg)
 
 esp_err_t wristband_start(void)
 {
+    ESP_RETURN_ON_ERROR(status_config_load(&wristband_section), TAG, "load section");
+
     const gpio_config_t debug_pin = {
         .pin_bit_mask = 1ULL << DEBUG_PIN,
         .mode = GPIO_MODE_OUTPUT,
@@ -412,7 +423,8 @@ esp_err_t wristband_start(void)
     }
 
     ESP_LOGI(TAG, "Listening for beacons and cues on channel %d", ESPNOW_CHANNEL);
-    ESP_LOGI(TAG, "Section: %d", CONFIG_WB_SECTION);
+    ESP_LOGI(TAG, "Section: %u", (unsigned)wristband_section);
+    ESP_ERROR_CHECK(status_config_start(wristband_section));
     xTaskNotifyGive(cue_task_handle);
     return ESP_OK;
 }
