@@ -18,6 +18,8 @@ static const char *TAG = "wristband";
 #define RADIO_TASK_STACK 4096
 #define RADIO_TASK_PRIORITY 8
 #define RADIO_TASK_CORE 1
+/* A large backwards jump in the conductor clock suggests a restart. */
+#define RESTART_JUMP_US 1000000ULL
 
 /* Copy the packet and the measurements taken when it arrived. */
 typedef struct {
@@ -51,6 +53,9 @@ static void radio_task(void *arg)
 {
     unsigned long count = 0;
     received_beacon_t received;
+    bool clock_ready = false;
+    uint64_t last_conductor_time_us = 0;
+    int64_t filtered_offset_us = 0;
 
     for (;;) {
         /* Sleep until the callback puts a packet in the queue. */
@@ -68,12 +73,24 @@ static void radio_task(void *arg)
                 continue;
             }
             int64_t offset_us = (int64_t)beacon.conductor_time_us - received.received_at_us;
+            bool restarted = clock_ready && beacon.conductor_time_us < last_conductor_time_us &&
+                             last_conductor_time_us - beacon.conductor_time_us > RESTART_JUMP_US;
+            if (!clock_ready || restarted) {
+                filtered_offset_us = offset_us;
+                clock_ready = true;
+            } else {
+                /* Move approximately one quarter of the way to the new sample. */
+                filtered_offset_us += offset_us / 4 - filtered_offset_us / 4;
+            }
+            last_conductor_time_us = beacon.conductor_time_us;
             count++;
 
             /* Report the first beacon, then about once a second. */
             if (count == 1 || count % 10 == 0) {
-                ESP_LOGI(TAG, "beacons=%lu seq=%u RSSI=%d dBm offset=%" PRId64 " us",
-                         count, (unsigned)beacon.hdr.seq, (int)received.rssi, offset_us);
+                ESP_LOGI(TAG, "beacons=%lu seq=%u RSSI=%d dBm offset=%" PRId64
+                         " us filtered=%" PRId64 " us",
+                         count, (unsigned)beacon.hdr.seq, (int)received.rssi,
+                         offset_us, filtered_offset_us);
             }
         }
     }
