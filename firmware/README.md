@@ -21,6 +21,13 @@ RSSI and clock offset. Type `section 3` (using any number from 0 to 31) to
 save a new section, then restart the wristband to apply it. A saved section
 takes precedence over the SDK configuration setting.
 
+## Timing pins
+
+IO4 changes level every 20 ms for frame timing. IO13 changes level when an
+accepted cue is applied. To compare cue timing, connect IO13 from two
+wristbands and their grounds to a logic analyser, and compare the edges for
+the same cue. IO13 marks cue processing, not the physical LED output.
+
 ## Host-side unit tests
 
 The cue scheduler can be tested on a computer without an ESP32. With GCC

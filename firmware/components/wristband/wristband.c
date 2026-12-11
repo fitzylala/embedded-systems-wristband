@@ -29,6 +29,7 @@ static const char *TAG = "wristband";
 #define CUE_TASK_PRIORITY 10
 #define CUE_TASK_PERIOD_MS 20
 #define DEBUG_PIN GPIO_NUM_4
+#define CUE_DEBUG_PIN GPIO_NUM_13
 #define RECENT_CUES_LENGTH 16
 /* A large backwards jump in the conductor clock suggests a restart. */
 #define RESTART_JUMP_US 1000000ULL
@@ -125,6 +126,7 @@ static void cue_task(void *arg)
     cue_output_state_t output = {0};
     int64_t next_frame_us = esp_timer_get_time();
     bool debug_level = false;
+    bool cue_debug_level = false;
 
     for (;;) {
         int64_t now_us = esp_timer_get_time();
@@ -172,6 +174,9 @@ static void cue_task(void *arg)
                     ESP_LOGW(TAG, "cue=%u dropped: older than current cue", (unsigned)cue.cue_id);
                     continue;
                 }
+                /* Mark when an accepted cue is applied, for timing measurements. */
+                cue_debug_level = !cue_debug_level;
+                gpio_set_level(CUE_DEBUG_PIN, cue_debug_level);
                 output.cue_applied = true;
                 output.last_target_us = cue.target_time_us;
                 if (cue.pattern == PATTERN_OFF) {
@@ -361,10 +366,11 @@ esp_err_t wristband_start(void)
     ESP_RETURN_ON_ERROR(status_config_load(&wristband_section), TAG, "load section");
 
     const gpio_config_t debug_pin = {
-        .pin_bit_mask = 1ULL << DEBUG_PIN,
+        .pin_bit_mask = (1ULL << DEBUG_PIN) | (1ULL << CUE_DEBUG_PIN),
         .mode = GPIO_MODE_OUTPUT,
     };
     ESP_RETURN_ON_ERROR(gpio_config(&debug_pin), TAG, "configure debug pin");
+    ESP_RETURN_ON_ERROR(gpio_set_level(CUE_DEBUG_PIN, 0), TAG, "reset cue debug pin");
 
     /* Initialise before the cue task starts; only that task changes the LEDs. */
     ESP_RETURN_ON_ERROR(leds_init(), TAG, "initialise LEDs");
