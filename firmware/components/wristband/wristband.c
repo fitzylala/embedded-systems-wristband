@@ -1,10 +1,12 @@
 #include "wristband.h"
 
+#include <inttypes.h>
 #include <string.h>
 
 #include "esp_check.h"
 #include "esp_log.h"
 #include "esp_now.h"
+#include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/queue.h"
 #include "freertos/task.h"
@@ -17,10 +19,11 @@ static const char *TAG = "wristband";
 #define RADIO_TASK_PRIORITY 8
 #define RADIO_TASK_CORE 1
 
-/* Each queue item owns its copy of the packet and its signal strength. */
+/* Copy the packet and the measurements taken when it arrived. */
 typedef struct {
     uint8_t bytes[sizeof(proto_beacon_t)];
     int8_t rssi;
+    int64_t received_at_us;
 } received_beacon_t;
 
 static QueueHandle_t rx_queue;
@@ -29,6 +32,8 @@ static QueueHandle_t rx_queue;
 static void receive_callback(const esp_now_recv_info_t *info,
                              const uint8_t *data, int len)
 {
+    /* Timestamp before queueing: task scheduling may add extra delay. */
+    int64_t received_at_us = esp_timer_get_time();
     if (info == NULL || info->rx_ctrl == NULL || data == NULL ||
         len != (int)sizeof(proto_beacon_t)) {
         return;
@@ -37,6 +42,7 @@ static void receive_callback(const esp_now_recv_info_t *info,
     received_beacon_t received;
     memcpy(received.bytes, data, sizeof(received.bytes));
     received.rssi = info->rx_ctrl->rssi;
+    received.received_at_us = received_at_us;
     /* A full queue drops this packet rather than blocking the Wi-Fi task. */
     xQueueSend(rx_queue, &received, 0);
 }
@@ -57,12 +63,17 @@ static void radio_task(void *arg)
 
             proto_beacon_t beacon;
             memcpy(&beacon, received.bytes, sizeof(beacon));
+            /* The local timer is signed; reject an unusable clock value. */
+            if (beacon.conductor_time_us > INT64_MAX) {
+                continue;
+            }
+            int64_t offset_us = (int64_t)beacon.conductor_time_us - received.received_at_us;
             count++;
 
             /* Report the first beacon, then about once a second. */
             if (count == 1 || count % 10 == 0) {
-                ESP_LOGI(TAG, "beacons=%lu seq=%u RSSI=%d dBm",
-                         count, (unsigned)beacon.hdr.seq, (int)received.rssi);
+                ESP_LOGI(TAG, "beacons=%lu seq=%u RSSI=%d dBm offset=%" PRId64 " us",
+                         count, (unsigned)beacon.hdr.seq, (int)received.rssi, offset_us);
             }
         }
     }
