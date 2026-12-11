@@ -18,6 +18,7 @@ static const char *TAG = "wristband";
 #define RADIO_TASK_STACK 4096
 #define RADIO_TASK_PRIORITY 8
 #define RADIO_TASK_CORE 1
+#define RECENT_CUES_LENGTH 16
 /* A large backwards jump in the conductor clock suggests a restart. */
 #define RESTART_JUMP_US 1000000ULL
 
@@ -28,6 +29,12 @@ typedef struct {
     int8_t rssi;
     int64_t received_at_us;
 } received_packet_t;
+
+/* A repeated cue has the same ID and target time as the original. */
+typedef struct {
+    uint16_t id;
+    uint64_t target_time_us;
+} cue_key_t;
 
 static QueueHandle_t rx_queue;
 
@@ -58,6 +65,9 @@ static void radio_task(void *arg)
     bool clock_ready = false;
     uint64_t last_conductor_time_us = 0;
     int64_t filtered_offset_us = 0;
+    cue_key_t recent_cues[RECENT_CUES_LENGTH];
+    size_t recent_count = 0;
+    size_t next_cue_slot = 0;
 
     for (;;) {
         /* Sleep until the callback puts a packet in the queue. */
@@ -70,6 +80,22 @@ static void radio_task(void *arg)
             if (type == PKT_CUE) {
                 proto_cue_t cue;
                 memcpy(&cue, received.bytes, sizeof(cue));
+                bool duplicate = false;
+                for (size_t i = 0; i < recent_count; i++) {
+                    if (recent_cues[i].id == cue.cue_id &&
+                        recent_cues[i].target_time_us == cue.target_time_us) {
+                        duplicate = true;
+                        break;
+                    }
+                }
+                if (duplicate) {
+                    continue;
+                }
+                recent_cues[next_cue_slot] = (cue_key_t){cue.cue_id, cue.target_time_us};
+                next_cue_slot = (next_cue_slot + 1) % RECENT_CUES_LENGTH;
+                if (recent_count < RECENT_CUES_LENGTH) {
+                    recent_count++;
+                }
                 ESP_LOGI(TAG, "cue=%u pattern=%u RGB=(%u,%u,%u) target=%" PRIu64
                          " us duration=%u ms",
                          (unsigned)cue.cue_id, (unsigned)cue.pattern,
@@ -93,6 +119,11 @@ static void radio_task(void *arg)
             if (!clock_ready || restarted) {
                 filtered_offset_us = offset_us;
                 clock_ready = true;
+                if (restarted) {
+                    /* A restarted conductor may reuse cue IDs. */
+                    recent_count = 0;
+                    next_cue_slot = 0;
+                }
             } else {
                 /* Move approximately one quarter of the way to the new sample. */
                 filtered_offset_us += offset_us / 4 - filtered_offset_us / 4;
