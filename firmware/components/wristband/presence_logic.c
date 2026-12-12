@@ -69,9 +69,9 @@ bool presence_logic_update(presence_logic_t *presence, bool got_beacon, int8_t r
         break;
     }
 
-    if (presence->state != previous) {
+    bool changed = presence->state != previous;
+    if (changed) {
         presence->threshold_since_us = -1;
-        return true;
     }
-    return false;
+    return changed;
 }

@@ -21,6 +21,15 @@ RSSI, clock offset and missed frames. Type `section 3` (using any number from 0 
 save a new section, then restart the wristband to apply it. A saved section
 takes precedence over the SDK configuration setting.
 
+## Wristband code map
+
+- `radio_sync.c`: receives packets, updates the clock, and queues cues.
+- `wristband.c`: starts the wristband and runs scheduled cues.
+- `cue_schedule.c`: stores cues and checks when they are due.
+- `presence.c`: uses a timer and task to read signal strength; `presence_logic.c`
+  decides whether the wristband is in range.
+- `status_config.c`: handles serial commands, saved sections and the test load.
+
 ## Timing pins
 
 IO4 changes level every 20 ms for frame timing. IO13 changes level when an

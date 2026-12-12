@@ -32,11 +32,14 @@ bool cue_time_reached(uint64_t target_us, int64_t local_time_us, int64_t offset_
 bool cue_schedule_pop_due(cue_schedule_t *schedule, int64_t local_time_us,
                           int64_t offset_us, proto_cue_t *cue_out)
 {
+    /* count means that no due cue has been found yet. */
     size_t earliest = schedule->count;
     for (size_t i = 0; i < schedule->count; i++) {
-        if (cue_time_reached(schedule->cues[i].target_time_us, local_time_us, offset_us) &&
-            (earliest == schedule->count ||
-             schedule->cues[i].target_time_us < schedule->cues[earliest].target_time_us)) {
+        if (!cue_time_reached(schedule->cues[i].target_time_us, local_time_us, offset_us)) {
+            continue;
+        }
+        if (earliest == schedule->count ||
+            schedule->cues[i].target_time_us < schedule->cues[earliest].target_time_us) {
             earliest = i;
         }
     }

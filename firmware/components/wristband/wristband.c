@@ -1,12 +1,8 @@
 #include "wristband.h"
 
-#include <inttypes.h>
-#include <string.h>
-
 #include "driver/gpio.h"
 #include "esp_check.h"
 #include "esp_log.h"
-#include "esp_now.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/queue.h"
@@ -14,50 +10,19 @@
 #include "cue_schedule.h"
 #include "leds.h"
 #include "presence.h"
+#include "radio_sync.h"
 #include "protocol.h"
-#include "sdkconfig.h"
 #include "status_config.h"
 
 static const char *TAG = "wristband";
 
-#define RX_QUEUE_LENGTH 8
-#define RADIO_TASK_STACK 4096
-#define RADIO_TASK_PRIORITY 8
-#define RADIO_TASK_CORE 1
+#define CUE_TASK_CORE 1
 #define CUE_QUEUE_LENGTH 8
 #define CUE_TASK_STACK 4096
 #define CUE_TASK_PRIORITY 10
 #define CUE_TASK_PERIOD_MS 20
 #define DEBUG_PIN GPIO_NUM_4
 #define CUE_DEBUG_PIN GPIO_NUM_13
-#define RECENT_CUES_LENGTH 16
-/* A large backwards jump in the conductor clock suggests a restart. */
-#define RESTART_JUMP_US 1000000ULL
-
-/* Copy the packet and the measurements taken when it arrived. */
-typedef struct {
-    uint8_t bytes[sizeof(proto_cue_t)];
-    size_t len;
-    int8_t rssi;
-    int64_t received_at_us;
-} received_packet_t;
-
-/* A repeated cue has the same ID and target time as the original. */
-typedef struct {
-    uint16_t id;
-    uint64_t target_time_us;
-} cue_key_t;
-
-typedef struct {
-    proto_cue_t cue;
-    uint32_t clock_generation;
-} queued_cue_t;
-
-typedef struct {
-    bool ready;
-    int64_t offset_us;
-    uint32_t generation;
-} clock_snapshot_t;
 
 typedef struct {
     bool solid_active;
@@ -68,29 +33,10 @@ typedef struct {
     uint64_t last_target_us;
 } cue_output_state_t;
 
-static QueueHandle_t rx_queue;
 static QueueHandle_t cue_queue;
 static TaskHandle_t cue_task_handle;
-static uint8_t wristband_section;
-static portMUX_TYPE clock_lock = portMUX_INITIALIZER_UNLOCKED;
-static clock_snapshot_t shared_clock;
 static portMUX_TYPE frame_lock = portMUX_INITIALIZER_UNLOCKED;
 static uint32_t missed_frames;
-
-static clock_snapshot_t clock_read(void)
-{
-    portENTER_CRITICAL(&clock_lock);
-    clock_snapshot_t snapshot = shared_clock;
-    portEXIT_CRITICAL(&clock_lock);
-    return snapshot;
-}
-
-bool wristband_get_clock_offset(int64_t *offset_us)
-{
-    clock_snapshot_t clock = clock_read();
-    *offset_us = clock.offset_us;
-    return clock.ready;
-}
 
 uint32_t wristband_get_missed_frames(void)
 {
@@ -153,14 +99,14 @@ static void cue_task(void *arg)
             }
             next_frame_us += (skipped + 1) * period_us;
         }
-        clock_snapshot_t clock = clock_read();
+        clock_snapshot_t clock = radio_sync_read_clock();
         reset_cues_on_restart(clock, &generation, &schedule, &output);
 
         queued_cue_t queued;
         /* Leave later cues in the queue while the schedule is full. */
         while (schedule.count < CUE_SCHEDULE_CAPACITY &&
                xQueueReceive(cue_queue, &queued, 0) == pdTRUE) {
-            clock = clock_read();
+            clock = radio_sync_read_clock();
             reset_cues_on_restart(clock, &generation, &schedule, &output);
             if (queued.clock_generation != generation) {
                 continue;
@@ -171,7 +117,7 @@ static void cue_task(void *arg)
             }
         }
 
-        clock = clock_read();
+        clock = radio_sync_read_clock();
         reset_cues_on_restart(clock, &generation, &schedule, &output);
         bool colour_changed = false;
         if (clock.ready) {
@@ -242,143 +188,9 @@ static void cue_task(void *arg)
     }
 }
 
-/* ESP-NOW calls this in the Wi-Fi task. Copy the packet and return quickly. */
-static void receive_callback(const esp_now_recv_info_t *info,
-                             const uint8_t *data, int len)
-{
-    /* Timestamp before queueing: task scheduling may add extra delay. */
-    int64_t received_at_us = esp_timer_get_time();
-    if (info == NULL || info->rx_ctrl == NULL || data == NULL ||
-        (len != (int)sizeof(proto_beacon_t) && len != (int)sizeof(proto_cue_t))) {
-        return;
-    }
-
-    received_packet_t received = {0};
-    received.len = (size_t)len;
-    memcpy(received.bytes, data, received.len);
-    received.rssi = info->rx_ctrl->rssi;
-    received.received_at_us = received_at_us;
-    /* A full queue drops this packet rather than blocking the Wi-Fi task. */
-    xQueueSend(rx_queue, &received, 0);
-}
-
-static void radio_task(void *arg)
-{
-    unsigned long count = 0;
-    received_packet_t received;
-    bool clock_ready = false;
-    uint64_t last_conductor_time_us = 0;
-    int64_t filtered_offset_us = 0;
-    uint32_t clock_generation = 0;
-    cue_key_t recent_cues[RECENT_CUES_LENGTH];
-    size_t recent_count = 0;
-    size_t next_cue_slot = 0;
-
-    for (;;) {
-        /* Sleep until the callback puts a packet in the queue. */
-        if (xQueueReceive(rx_queue, &received, portMAX_DELAY) == pdTRUE) {
-            proto_type_t type;
-            if (!proto_validate(received.bytes, received.len, &type)) {
-                continue;
-            }
-
-            if (type == PKT_CUE) {
-                proto_cue_t cue;
-                memcpy(&cue, received.bytes, sizeof(cue));
-                if ((cue.section_mask & (UINT32_C(1) << wristband_section)) == 0) {
-                    continue;
-                }
-                cue_key_t key = {cue.cue_id, cue.target_time_us};
-                bool duplicate = false;
-                for (size_t i = 0; i < recent_count; i++) {
-                    if (recent_cues[i].id == cue.cue_id &&
-                        recent_cues[i].target_time_us == cue.target_time_us) {
-                        duplicate = true;
-                        break;
-                    }
-                }
-                if (duplicate) {
-                    continue;
-                }
-                if (!clock_ready || cue.target_time_us > INT64_MAX) {
-                    ESP_LOGW(TAG, "cue=%u dropped: clock not ready or invalid time",
-                             (unsigned)cue.cue_id);
-                    continue;
-                }
-                if (cue.pattern == PATTERN_RIPPLE) {
-                    uint64_t delay_us = (uint64_t)wristband_section * cue.ripple_step_ms * 1000;
-                    if (cue.target_time_us > (uint64_t)INT64_MAX - delay_us) {
-                        ESP_LOGW(TAG, "cue=%u dropped: invalid ripple time", (unsigned)cue.cue_id);
-                        continue;
-                    }
-                    cue.target_time_us += delay_us;
-                    cue.pattern = PATTERN_SOLID;
-                }
-                queued_cue_t queued = {.cue = cue, .clock_generation = clock_generation};
-                if (xQueueSend(cue_queue, &queued, 0) != pdTRUE) {
-                    ESP_LOGW(TAG, "cue=%u dropped: cue queue full", (unsigned)cue.cue_id);
-                    continue;
-                }
-                xTaskNotifyGive(cue_task_handle);
-                recent_cues[next_cue_slot] = key;
-                next_cue_slot = (next_cue_slot + 1) % RECENT_CUES_LENGTH;
-                if (recent_count < RECENT_CUES_LENGTH) {
-                    recent_count++;
-                }
-                ESP_LOGI(TAG, "cue=%u pattern=%u RGB=(%u,%u,%u) target=%" PRIu64
-                         " us duration=%u ms",
-                         (unsigned)cue.cue_id, (unsigned)cue.pattern,
-                         (unsigned)cue.r, (unsigned)cue.g, (unsigned)cue.b,
-                         cue.target_time_us, (unsigned)cue.duration_ms);
-                continue;
-            }
-            if (type != PKT_BEACON) {
-                continue;
-            }
-
-            proto_beacon_t beacon;
-            memcpy(&beacon, received.bytes, sizeof(beacon));
-            /* The local timer is signed; reject an unusable clock value. */
-            if (beacon.conductor_time_us > INT64_MAX) {
-                continue;
-            }
-            presence_record_beacon(received.rssi, received.received_at_us);
-            int64_t offset_us = (int64_t)beacon.conductor_time_us - received.received_at_us;
-            bool restarted = clock_ready && beacon.conductor_time_us < last_conductor_time_us &&
-                             last_conductor_time_us - beacon.conductor_time_us > RESTART_JUMP_US;
-            if (!clock_ready || restarted) {
-                filtered_offset_us = offset_us;
-                clock_ready = true;
-                if (restarted) {
-                    /* A restarted conductor may reuse cue IDs. */
-                    recent_count = 0;
-                    next_cue_slot = 0;
-                    clock_generation++;
-                }
-            } else {
-                /* Move approximately one quarter of the way to the new sample. */
-                filtered_offset_us += offset_us / 4 - filtered_offset_us / 4;
-            }
-            last_conductor_time_us = beacon.conductor_time_us;
-            portENTER_CRITICAL(&clock_lock);
-            shared_clock = (clock_snapshot_t){true, filtered_offset_us, clock_generation};
-            portEXIT_CRITICAL(&clock_lock);
-            xTaskNotifyGive(cue_task_handle);
-            count++;
-
-            /* Report the first beacon, then about once a second. */
-            if (count == 1 || count % 10 == 0) {
-                ESP_LOGI(TAG, "beacons=%lu seq=%u RSSI=%d dBm offset=%" PRId64
-                         " us filtered=%" PRId64 " us",
-                         count, (unsigned)beacon.hdr.seq, (int)received.rssi,
-                         offset_us, filtered_offset_us);
-            }
-        }
-    }
-}
-
 esp_err_t wristband_start(void)
 {
+    uint8_t wristband_section;
     ESP_RETURN_ON_ERROR(status_config_load(&wristband_section), TAG, "load section");
 
     const gpio_config_t debug_pin = {
@@ -391,57 +203,23 @@ esp_err_t wristband_start(void)
     /* Initialise before the cue task starts; only that task changes the LEDs. */
     ESP_RETURN_ON_ERROR(leds_init(), TAG, "initialise LEDs");
 
-    rx_queue = xQueueCreate(RX_QUEUE_LENGTH, sizeof(received_packet_t));
-    ESP_RETURN_ON_FALSE(rx_queue != NULL, ESP_ERR_NO_MEM, TAG, "create receive queue");
-
     cue_queue = xQueueCreate(CUE_QUEUE_LENGTH, sizeof(queued_cue_t));
-    if (cue_queue == NULL) {
-        vQueueDelete(rx_queue);
-        rx_queue = NULL;
-        return ESP_ERR_NO_MEM;
-    }
+    ESP_RETURN_ON_FALSE(cue_queue != NULL, ESP_ERR_NO_MEM, TAG, "create cue queue");
+    esp_err_t error = ESP_ERR_NO_MEM;
 
     if (xTaskCreatePinnedToCore(cue_task, "cue", CUE_TASK_STACK, NULL,
-                                CUE_TASK_PRIORITY, &cue_task_handle, RADIO_TASK_CORE) != pdPASS) {
-        vQueueDelete(cue_queue);
-        vQueueDelete(rx_queue);
-        cue_queue = NULL;
-        rx_queue = NULL;
-        return ESP_ERR_NO_MEM;
+                                CUE_TASK_PRIORITY, &cue_task_handle, CUE_TASK_CORE) != pdPASS) {
+        goto delete_cue_queue;
     }
 
-    esp_err_t err = presence_start();
-    if (err != ESP_OK) {
-        vTaskDelete(cue_task_handle);
-        vQueueDelete(cue_queue);
-        vQueueDelete(rx_queue);
-        cue_queue = NULL;
-        rx_queue = NULL;
-        return err;
+    error = presence_start();
+    if (error != ESP_OK) {
+        goto delete_cue_task;
     }
 
-    TaskHandle_t task = NULL;
-    if (xTaskCreatePinnedToCore(radio_task, "radio", RADIO_TASK_STACK, NULL,
-                                RADIO_TASK_PRIORITY, &task, RADIO_TASK_CORE) != pdPASS) {
-        presence_stop();
-        vTaskDelete(cue_task_handle);
-        vQueueDelete(cue_queue);
-        vQueueDelete(rx_queue);
-        cue_queue = NULL;
-        rx_queue = NULL;
-        return ESP_ERR_NO_MEM;
-    }
-
-    err = esp_now_register_recv_cb(receive_callback);
-    if (err != ESP_OK) {
-        vTaskDelete(task);
-        presence_stop();
-        vTaskDelete(cue_task_handle);
-        vQueueDelete(cue_queue);
-        vQueueDelete(rx_queue);
-        cue_queue = NULL;
-        rx_queue = NULL;
-        return err;
+    error = radio_sync_start(cue_queue, cue_task_handle, wristband_section);
+    if (error != ESP_OK) {
+        goto stop_presence;
     }
 
     ESP_LOGI(TAG, "Listening for beacons and cues on channel %d", ESPNOW_CHANNEL);
@@ -449,4 +227,14 @@ esp_err_t wristband_start(void)
     ESP_ERROR_CHECK(status_config_start(wristband_section));
     xTaskNotifyGive(cue_task_handle);
     return ESP_OK;
+
+    /* On failure, undo only the resources created so far. */
+stop_presence:
+    presence_stop();
+delete_cue_task:
+    vTaskDelete(cue_task_handle);
+delete_cue_queue:
+    vQueueDelete(cue_queue);
+    cue_queue = NULL;
+    return error;
 }
