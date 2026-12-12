@@ -1,3 +1,8 @@
+/*
+ * Decides whether the wristband is IN, LEAVING or OUT of range.
+ * It smooths signal strength and uses time limits to avoid quick state changes.
+ * The thresholds are starting values and still need testing on the boards.
+ */
 #include "presence_logic.h"
 
 /* Initial values from the project spec; calibrate on the actual boards. */

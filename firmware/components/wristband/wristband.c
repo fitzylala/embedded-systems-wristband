@@ -1,3 +1,8 @@
+/*
+ * Starts the wristband and runs cues at their scheduled times.
+ * The cue task uses the shared clock, checks presence, and controls the LEDs.
+ * IO4 marks frames; IO13 marks accepted cues for later timing measurements.
+ */
 #include "wristband.h"
 
 #include "driver/gpio.h"

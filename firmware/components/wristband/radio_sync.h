@@ -1,3 +1,5 @@
+/* Shared radio types and functions: start reception and read the clock.
+ * A clock generation identifies cues from before or after a conductor restart. */
 #pragma once
 
 #include <stdbool.h>

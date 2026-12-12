@@ -1,3 +1,4 @@
+/* Checks the presence transitions for strong, weak and missing signals on a PC. */
 #include <assert.h>
 #include <stdbool.h>
 #include <stdint.h>

@@ -1,3 +1,8 @@
+/*
+ * Handles serial status, section and load-test commands on the wristband.
+ * A saved section is stored in NVS and becomes active after a restart.
+ * The optional load task helps check whether frame timing holds under load.
+ */
 #include "status_config.h"
 
 #include <stdbool.h>

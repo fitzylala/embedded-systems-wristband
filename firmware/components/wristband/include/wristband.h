@@ -1,4 +1,5 @@
-/* Start the wristband after the shared radio has been initialised. */
+/* Public wristband functions: start it and read the number of skipped frames.
+ * The shared radio must be initialised before starting the wristband. */
 #pragma once
 
 #include <stdint.h>

@@ -1,3 +1,5 @@
+/* Presence state and rules, kept separate so they can be tested on a computer.
+ * The update function takes a signal sample and the current time. */
 #pragma once
 
 #include <stdbool.h>

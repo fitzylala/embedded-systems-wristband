@@ -1,3 +1,8 @@
+/*
+ * Runs presence checks every 100 ms using a hardware timer and a task.
+ * The interrupt wakes the task; the task reads the latest signal strength and
+ * shares the resulting state so the cue task knows whether to show the LEDs.
+ */
 #include "presence.h"
 
 #include "driver/gptimer.h"

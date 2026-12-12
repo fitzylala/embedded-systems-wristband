@@ -1,3 +1,8 @@
+/*
+ * Stores upcoming cues and finds the earliest cue that is ready to run.
+ * Cue times use the conductor's clock, so the wristband applies its clock offset.
+ * This timing logic does not need an ESP32 and can be tested on a computer.
+ */
 #include "cue_schedule.h"
 
 #include <limits.h>

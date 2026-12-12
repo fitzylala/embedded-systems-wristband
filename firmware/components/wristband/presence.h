@@ -1,3 +1,5 @@
+/* Presence task interface: start it, record beacons and read the latest state.
+ * OUT hides cues; IN and LEAVING allow them to be shown. */
 #pragma once
 
 #include <stdbool.h>

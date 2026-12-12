@@ -1,3 +1,4 @@
+/* Checks cue ordering, clock offsets, timing boundaries and queue limits on a PC. */
 #include <assert.h>
 #include <stdint.h>
 #include <stdio.h>

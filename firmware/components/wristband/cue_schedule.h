@@ -1,3 +1,5 @@
+/* Cue scheduler interface: add cues, check their times and take the next due cue.
+ * Times are in microseconds; the offset relates wristband and conductor clocks. */
 #pragma once
 
 #include <stdbool.h>

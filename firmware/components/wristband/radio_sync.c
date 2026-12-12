@@ -1,3 +1,8 @@
+/*
+ * Receives conductor packets and keeps the wristband clock in sync.
+ * Beacons update the clock and signal strength; accepted cues go to the cue task.
+ * Repeated cues are ignored, and a conductor restart resets the old clock state.
+ */
 #include "radio_sync.h"
 
 #include <inttypes.h>

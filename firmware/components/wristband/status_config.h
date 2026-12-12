@@ -1,3 +1,4 @@
+/* Status/config interface: load the saved section and start serial commands. */
 #pragma once
 
 #include <stdint.h>
