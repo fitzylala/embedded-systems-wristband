@@ -113,15 +113,6 @@ static void handle_cue(const received_packet_t *packet, radio_state_t *state)
                  (unsigned)cue.cue_id);
         return;
     }
-    if (cue.pattern == PATTERN_RIPPLE) {
-        uint64_t delay_us = (uint64_t)wristband_section * cue.ripple_step_ms * 1000;
-        if (cue.target_time_us > (uint64_t)INT64_MAX - delay_us) {
-            ESP_LOGW(TAG, "cue=%u dropped: invalid ripple time", (unsigned)cue.cue_id);
-            return;
-        }
-        cue.target_time_us += delay_us;
-        cue.pattern = PATTERN_SOLID;
-    }
     queued_cue_t queued = {.cue = cue, .clock_generation = state->clock_generation};
     if (xQueueSend(cue_queue, &queued, 0) != pdTRUE) {
         ESP_LOGW(TAG, "cue=%u dropped: cue queue full", (unsigned)cue.cue_id);
@@ -134,9 +125,9 @@ static void handle_cue(const received_packet_t *packet, radio_state_t *state)
     if (state->recent_count < RECENT_CUES_LENGTH) {
         state->recent_count++;
     }
-    ESP_LOGI(TAG, "cue=%u pattern=%u RGB=(%u,%u,%u) target=%" PRIu64
+    ESP_LOGI(TAG, "cue=%u RGB=(%u,%u,%u) target=%" PRIu64
              " us duration=%u ms",
-             (unsigned)cue.cue_id, (unsigned)cue.pattern,
+             (unsigned)cue.cue_id,
              (unsigned)cue.r, (unsigned)cue.g, (unsigned)cue.b,
              cue.target_time_us, (unsigned)cue.duration_ms);
 }

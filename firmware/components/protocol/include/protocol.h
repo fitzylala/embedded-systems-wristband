@@ -29,15 +29,6 @@ typedef enum
     PKT_STATUS = 3,
 } proto_type_t;
 
-/* Light pattern carried by a CUE */
-typedef enum
-{
-    PATTERN_OFF = 0,
-    PATTERN_SOLID = 1,  /* colour for duration_ms */
-    PATTERN_FLASH = 2,  /* blink colour for duration_ms */
-    PATTERN_RIPPLE = 3, /* solid, delayed by section * ripple_step_ms */
-} proto_pattern_t;
-
 /* Wristband presence state, reported in STATUS */
 typedef enum
 {
@@ -68,10 +59,9 @@ typedef struct __attribute__((packed))
     proto_header_t hdr;
     uint16_t cue_id;         /* same for every repeat, used to de-duplicate */
     uint64_t target_time_us; /* in conductor time */
-    uint8_t pattern;         /* proto_pattern_t */
     uint8_t r, g, b;         /* logical colour, before per-backend correction */
     uint32_t section_mask;   /* bit n set = section n plays this cue */
-    uint16_t ripple_step_ms; /* per-section delay for PATTERN_RIPPLE */
+    uint16_t ripple_step_ms; /* not used yet: becomes the distance-based ripple delay */
     uint16_t duration_ms;
 } proto_cue_t;
 
@@ -88,7 +78,7 @@ typedef struct __attribute__((packed))
 /* Sizes are part of the protocol: fail the build if a struct changes. */
 _Static_assert(sizeof(proto_header_t) == 6, "header must be 6 bytes");
 _Static_assert(sizeof(proto_beacon_t) == 15, "BEACON must be 15 bytes");
-_Static_assert(sizeof(proto_cue_t) == 28, "CUE must be 28 bytes");
+_Static_assert(sizeof(proto_cue_t) == 27, "CUE must be 27 bytes");
 _Static_assert(sizeof(proto_status_t) == 14, "STATUS must be 14 bytes");
 
 /* Fill in a header with the magic byte and our conductor ID. */
