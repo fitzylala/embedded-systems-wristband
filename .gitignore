@@ -4,5 +4,5 @@ __pycache__/
 # Editor settings
 .vscode/
 
-# Notes for Claude sessions (local only)
+# Notes for Claude sessions
 CLAUDE.md
