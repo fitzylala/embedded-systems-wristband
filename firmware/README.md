@@ -40,7 +40,36 @@ meaning, supported patterns, status field limits and transmit-power units.
 
 The conductor code has two parts: `conductor.c` handles the timer, radio and
 serial tasks; `conductor_logic.c` handles command validation, cue preparation,
-status formatting and show state. The latter is also tested on the computer.
+status formatting, show state and the LCD text. The latter is also tested on the
+computer.
+
+## Conductor LCD
+
+The conductor can show its state on a 16x2 character LCD (HD44780 type). It is
+optional: the conductor works the same without one. The code is in
+`components/lcd/`, and the pins are set at the top of `lcd.c`.
+
+| LCD pin | Connects to |
+| --- | --- |
+| 4 (RS) | IO13 |
+| 5 (RW) | GND. Otherwise a 5 V LCD can damage the ESP32 |
+| 6 (E) | IO18 |
+| 11 (D4) | IO19 |
+| 12 (D5) | IO23 |
+| 13 (D6) | IO21 |
+| 14 (D7) | IO22 |
+
+The LCD and the ESP32 must share GND.
+
+- **Top line:** for example `RUN Host:OK B:2`. `RUN` or `OFF` is the built-in show,
+  `Host` is the laptop (`--` if not connected), and `B` is how many wristbands have
+  reported in the last 10 seconds.
+- **Bottom line:** the newest event, such as `Cue #5 RIPPLE` (numbered as in the host
+  app's log), `Host lost` or `Band A3F2 IN`. Warnings start with `!` and stay for
+  at least 3 seconds unless a newer warning replaces them. The built-in show's
+  own cues are not listed.
+
+The full log still goes over USB.
 
 ## Wristband code map
 

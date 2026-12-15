@@ -2,6 +2,7 @@
 
 #include <inttypes.h>
 #include <limits.h>
+#include <stdarg.h>
 #include <stdio.h>
 #include <string.h>
 #include "cJSON.h"
@@ -147,4 +148,79 @@ void show_state_set_running(show_state_t *state, bool running)
 {
     state->running = running;
     state->fallback = false;
+}
+
+bool band_list_update(band_list_t *list, const proto_status_t *status, int64_t now_us)
+{
+    unsigned i = 0;
+    while (i < list->count && list->bands[i].device_id != status->device_id) i++;
+    if (i == MAX_BANDS) return false;
+    bool is_new = i == list->count;
+    if (is_new) list->count++;
+    bool changed = is_new || list->bands[i].state != status->state;
+    list->bands[i].device_id = status->device_id;
+    list->bands[i].state = status->state;
+    list->bands[i].seen_us = now_us;
+    return changed;
+}
+
+bool band_list_remove_quiet(band_list_t *list, int64_t now_us, uint16_t *device_id)
+{
+    for (unsigned i = 0; i < list->count; i++) {
+        if (now_us - list->bands[i].seen_us < BAND_QUIET_US) continue;
+        *device_id = list->bands[i].device_id;
+        list->bands[i] = list->bands[--list->count];
+        return true;
+    }
+    return false;
+}
+
+void event_line_add(event_line_t *line, const char *format, ...)
+{
+    va_list args;
+    va_start(args, format);
+    vsnprintf(line->event, sizeof(line->event), format, args);
+    va_end(args);
+}
+
+void event_line_warn(event_line_t *line, int64_t now_us, const char *format, ...)
+{
+    va_list args;
+    va_start(args, format);
+    vsnprintf(line->warning, sizeof(line->warning), format, args);
+    va_end(args);
+    /* It is also the newest event, so it stays until something else happens. */
+    memcpy(line->event, line->warning, sizeof(line->event));
+    line->warning_until_us = now_us + WARNING_HOLD_US;
+}
+
+const char *event_line_text(const event_line_t *line, int64_t now_us)
+{
+    return now_us < line->warning_until_us ? line->warning : line->event;
+}
+
+void lcd_format_status(char text[LCD_TEXT_SIZE], bool running, bool host, unsigned bands)
+{
+    snprintf(text, LCD_TEXT_SIZE, "%s Host:%s B:%u", running ? "RUN" : "OFF",
+             host ? "OK" : "--", bands);
+}
+
+const char *lcd_pattern_name(uint8_t pattern)
+{
+    switch (pattern) {
+    case PATTERN_OFF: return "OFF";
+    case PATTERN_SOLID: return "SOLID";
+    case PATTERN_RIPPLE: return "RIPPLE";
+    default: return "?";
+    }
+}
+
+/* Shorter than the names in host_format_band, to fit the LCD. */
+const char *lcd_presence_name(uint8_t state)
+{
+    switch (state) {
+    case PRESENCE_IN: return "IN";
+    case PRESENCE_LEAVING: return "LEAVE";
+    default: return "OUT";
+    }
 }
