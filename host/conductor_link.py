@@ -46,14 +46,6 @@ def list_ports() -> list[str]:
     return sorted(p.device for p in serial.tools.list_ports.comports())
 
 
-def find_board_port() -> str:
-    """The first port that looks like a Firebeetle (CH340 USB-serial chip), or ""."""
-    for p in serial.tools.list_ports.comports():
-        if "CH340" in (p.description or "") or p.vid == 0x1A86:
-            return p.device
-    return ""
-
-
 # -------------------------------------------------------------- transport
 class SerialTransport:
     """Raw bytes over a USB serial port. Errors are raised as OSError."""
