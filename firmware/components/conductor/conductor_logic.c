@@ -38,15 +38,6 @@ static const char *parse_cue(const cJSON *root, host_command_t *command)
     command->cue.r = color[0];
     command->cue.g = color[1];
     command->cue.b = color[2];
-    const cJSON *sections = cJSON_GetObjectItemCaseSensitive(root, "sections");
-    if (!cJSON_IsArray(sections) || cJSON_GetArraySize(sections) == 0 ||
-        cJSON_GetArraySize(sections) > 32) return "invalid sections";
-    const cJSON *section;
-    cJSON_ArrayForEach(section, sections) {
-        int n;
-        if (!integer(section, 0, 31, &n)) return "invalid sections";
-        command->cue.section_mask |= UINT32_C(1) << n;
-    }
     int value;
     if (!integer(cJSON_GetObjectItemCaseSensitive(root, "delay_ms"), 200, 10000, &value))
         return "delay_ms must be 200-10000";

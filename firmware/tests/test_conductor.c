@@ -92,11 +92,10 @@ int main(void)
     test_lcd_status();
     host_command_t command;
     const char *valid = "{\"id\":7,\"cmd\":\"cue\","
-                        "\"rgb\":[0,128,255],\"sections\":[0,31],\"delay_ms\":200}";
+                        "\"rgb\":[0,128,255],\"delay_ms\":200}";
     assert(host_command_parse(valid, &command) == NULL);
     assert(command.has_id && command.id == 7 && command.type == COMMAND_CUE);
     assert(command.cue.g == 128);
-    assert(command.cue.section_mask == (UINT32_C(1) | (UINT32_C(1) << 31)));
     assert(command.delay_ms == 200 && command.cue.duration_ms == 1000 && command.cue.ripple_step_ms == 150);
     assert(host_prepare_cue(&command.cue, 9, 200, 123456, 1));
     assert(command.cue.cue_id == 9 && command.cue.target_time_us == 323456);
@@ -105,8 +104,7 @@ int main(void)
     assert(!host_prepare_cue(&command.cue, 9, 200, INT64_MAX, 0));
     assert(host_command_parse("{\"id\":2,\"cmd\":\"cue\"}", &command));
     assert(command.has_id && command.id == 2);
-    assert(host_command_parse("{\"id\":3,\"cmd\":\"cue\",\"rgb\":[0,0,0],\"sections\":[32],\"delay_ms\":200}", &command));
-    assert(host_command_parse("{\"id\":3,\"cmd\":\"cue\",\"rgb\":[0,0,0],\"sections\":[0],\"delay_ms\":199}", &command));
+    assert(host_command_parse("{\"id\":3,\"cmd\":\"cue\",\"rgb\":[0,0,0],\"delay_ms\":199}", &command));
     assert(host_command_parse("{\"id\":3,\"cmd\":\"set\",\"param\":\"tx_power\",\"value\":8.5}", &command));
     assert(host_command_parse("{\"id\":3,\"cmd\":\"set\",\"param\":\"tx_power\",\"value\":21}", &command));
     assert(host_command_parse("{\"id\":3,\"cmd\":\"unknown\"}", &command) && command.has_id);

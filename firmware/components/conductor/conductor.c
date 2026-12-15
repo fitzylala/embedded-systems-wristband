@@ -206,7 +206,7 @@ static void host_task(void *arg)
             event_line_add(&events, "Host lost");
         }
         if (state.running && now >= next_show) {
-            proto_cue_t cue = {.section_mask = UINT32_MAX,
+            proto_cue_t cue = {
                 .r = colour == 0 ? 255 : 0, .g = colour == 1 ? 255 : 0,
                 .b = colour == 2 ? 255 : 0, .duration_ms = 1000};
             if (!enqueue_cue(cue, 300, now)) ESP_LOGW(TAG, "default cue queue full");
@@ -256,7 +256,7 @@ static void host_task(void *arg)
                     show_state_set_running(&state, true); next_show = received_at; break;
                 case COMMAND_STOP: {
                     /* A cue with a duration of 0 ends at once, which turns the LEDs off. */
-                    proto_cue_t off = {.section_mask = UINT32_MAX, .duration_ms = 0};
+                    proto_cue_t off = {.duration_ms = 0};
                     if (!enqueue_cue(off, 200, received_at)) error = "cue queue full or busy";
                     else show_state_set_running(&state, false);
                     break;
