@@ -4,9 +4,10 @@ A laptop app that controls and monitors the **conductor** ESP32 over USB serial.
 
 ## Running it
 
-Needs Python 3.9 or newer. Tkinter is included with the standard Windows and macOS installers.
+Needs Python 3.9 or newer. Tkinter is included with the standard Windows and macOS installers. From the repository root:
 
 ```
+cd host
 python -m pip install -r requirements.txt
 python host_app.py
 ```
@@ -17,10 +18,26 @@ Close any serial monitor (`idf.py monitor`, or the ESP-IDF extension's monitor) 
 
 | File | Contents |
 | --- | --- |
-| `host_app.py` | The window (Tkinter). Run this. The cue presets are defined at the top. |
+| `host_app.py` | Run this. It only starts the app. |
+| `config.py` | Settings: timings, input ranges, number of sections and the cue presets. |
 | `conductor_link.py` | The serial connection and the JSON protocol. No UI code. |
+| `connection.py` | Connecting, disconnecting, noticing a dropped connection, retrying and heartbeats. No UI code. |
+| `state.py` | What the app knows about the conductor and wristbands, and what to log when it changes. No UI code. |
+| `ui/app.py` | The window. Passes clicks and messages between the panels, `connection.py` and `state.py`, and runs the timers. |
+| `ui/` (other files) | One file per panel (`connection_bar.py`, `show_panel.py`, `cue_panel.py`, `band_table.py`, `log_table.py`), plus `card.py` (the box most panels are drawn in) and `theme.py` (colours, fonts and styles). |
+| `tests/` | Unit tests for `connection.py` and `state.py`. |
 
 `conductor_link.py` has two layers. `SerialTransport` only moves bytes over the USB port. `ConductorLink` handles the protocol and works with any transport that has `read`, `write` and `close`, so a Wi-Fi (TCP) transport could be added later without changing the UI.
+
+The panels in `ui/` know nothing about the serial link. They report clicks through callbacks, and `ui/app.py` calls their methods to update what they show.
+
+## Tests
+
+The tests use a fake connection, fake messages and made-up times, so they need no board and open no window. Run them from the `host` folder:
+
+```
+python -m unittest discover tests -v
+```
 
 ## The window
 
@@ -28,7 +45,7 @@ Close any serial monitor (`idf.py monitor`, or the ESP-IDF extension's monitor) 
 - **Show:** Start and Stop, plus the conductor's latest status (show state, whether it sees the host, beacons and cues sent). A note underneath explains blank or grey values (not connected, waiting for the first status, or out of date).
 - **Cue:** pattern, colour, lead time, sections, ripple step and duration, then Send cue. The preset buttons send ready-made cues in one click. TX power sets the conductor's transmit power, which sets how big the "venue" is for presence sensing.
 - **Wristbands:** one row per wristband report: RSSI, presence state (IN green, LEAVING amber, OUT red), clock offset, missed frames and time since its last report. Rows go grey after 10 s without a report.
-- **Log:** commands sent, each marked ✓ when acked, ✗ with the reason if it failed, or "no ack" after 2 s. Acks show the round-trip time, from writing the command to receiving the ack, e.g. `✓ ok (12 ms)`. Changes are logged with a time as they happen: connection lost and back, conductor silent and back, show state, the conductor losing or regaining the host, and each wristband appearing, changing state (IN, LEAVING, OUT) or going quiet. Lines that are not protocol messages (`ESP_LOG` output) are hidden unless "show raw lines" is ticked.
+- **Log:** commands sent, each marked ✓ when acked, ✗ with the reason if it failed, or "no ack" after 2 s or if the connection drops first. Acks show the round-trip time, from writing the command to receiving the ack, e.g. `✓ ok (12 ms)`. Changes are logged with a time as they happen: connection lost and back, conductor silent and back, show state, the conductor losing or regaining the host, and each wristband appearing, changing state (IN, LEAVING, OUT) or going quiet. Lines that are not protocol messages (`ESP_LOG` output) are hidden unless "show raw lines" is ticked.
 
 ## Disconnects
 
@@ -48,7 +65,7 @@ USB serial, 115200 baud, 8N1. One JSON object per line, ending in `\n`. Any line
 
 ### Laptop → conductor
 
-Every command except `heartbeat` has an `id`, which counts up from 1. The conductor answers each one with an `ack` carrying the same `id`.
+Every command except `heartbeat` has an `id`, which counts up from 1 and restarts at 1 each time the app connects. The conductor answers each one with an `ack` carrying the same `id`.
 
 | Command | Example |
 | --- | --- |

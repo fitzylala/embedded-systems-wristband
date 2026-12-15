@@ -8,7 +8,6 @@ BG, CARD, TEXT, DIM, STALE = "#16161d", "#23232d", "#eeeeee", "#8a8a99", "#55555
 BUTTON, BUTTON_HOVER, BORDER = "#34344a", "#44445e", "#4a4a5e"
 GOOD, WARN, BAD, ACCENT = "#6fdc8c", "#ffc861", "#ff7a7a", "#5b8def"
 STATE_COLOURS = {"IN": GOOD, "LEAVING": WARN, "OUT": BAD}
-STATE_LOG_TAGS = {"IN": "ok", "LEAVING": "warn", "OUT": "err"}
 
 
 def setup_fonts(root):
