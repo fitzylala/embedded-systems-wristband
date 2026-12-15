@@ -22,6 +22,11 @@
 #define RECENT_CUES_LENGTH 16
 /* A large backwards jump in the conductor clock suggests a restart. */
 #define RESTART_JUMP_US 1000000ULL
+/* Ripple: a wristband whose beacons are at or above NEAR gets no delay; at or below FAR
+ * it gets the cue's full ripple_delay_ms. In between, the delay grows evenly.
+ * Starting values; calibrate by reading RSSI from `status` at known distances. */
+#define RIPPLE_RSSI_NEAR_DBM (-10)
+#define RIPPLE_RSSI_FAR_DBM (-60)
 
 static const char *TAG = "wristband";
 
@@ -88,6 +93,17 @@ typedef struct {
     unsigned long beacon_count;
 } radio_state_t;
 
+/* How long this wristband waits before showing a ripple cue: the weaker its
+ * signal from the conductor, the longer. */
+static uint64_t ripple_delay_us(uint16_t ripple_delay_ms)
+{
+    int32_t span_db = RIPPLE_RSSI_NEAR_DBM - RIPPLE_RSSI_FAR_DBM;
+    int32_t weaker_db = RIPPLE_RSSI_NEAR_DBM - presence_get_status().rssi;
+    if (weaker_db < 0) weaker_db = 0;
+    if (weaker_db > span_db) weaker_db = span_db;
+    return (uint64_t)ripple_delay_ms * 1000 * (uint64_t)weaker_db / (uint64_t)span_db;
+}
+
 static void handle_cue(const received_packet_t *packet, radio_state_t *state)
 {
     proto_cue_t cue;
@@ -108,6 +124,15 @@ static void handle_cue(const received_packet_t *packet, radio_state_t *state)
         ESP_LOGW(TAG, "cue=%u dropped: clock not ready or invalid time",
                  (unsigned)cue.cue_id);
         return;
+    }
+    if (cue.ripple_delay_ms > 0) {
+        /* The duplicate key above keeps the original time, so repeats still match. */
+        uint64_t delay_us = ripple_delay_us(cue.ripple_delay_ms);
+        if (cue.target_time_us > (uint64_t)INT64_MAX - delay_us) {
+            ESP_LOGW(TAG, "cue=%u dropped: invalid ripple time", (unsigned)cue.cue_id);
+            return;
+        }
+        cue.target_time_us += delay_us;
     }
     queued_cue_t queued = {.cue = cue, .clock_generation = state->clock_generation};
     if (xQueueSend(cue_queue, &queued, 0) != pdTRUE) {
