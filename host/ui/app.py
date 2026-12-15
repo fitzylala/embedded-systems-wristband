@@ -13,8 +13,8 @@ import tkinter as tk
 
 from config import (BAND_STALE_S, HEARTBEAT_MS, LARGE_TEXT_FACTOR, POLL_MS, REFRESH_MS,
                     STATUS_TIMEOUT_S)
-from conductor_link import PATTERNS, find_board_port, list_ports
-from connection import ConnectionManager
+from conductor_link import PATTERNS, list_ports
+from connection import ConnectionManager, find_board_ports
 from state import ConductorState, device_id
 from ui import theme
 from ui.band_table import BandTable
@@ -42,8 +42,9 @@ class App(tk.Tk):
         self.base_font_sizes = {k: f.cget("size") for k, f in self.fonts.items()}
         self.large_text = False
         self.style, self.tick_imgs = theme.setup_style(self, self.fonts)
+        boards = find_board_ports()
         self.conn_bar = ConnectionBar(
-            self, port=find_board_port(), ports=list_ports(), dot_font=self.fonts["dot"],
+            self, port=boards[0] if boards else "", ports=list_ports(), dot_font=self.fonts["dot"],
             on_connect=self.toggle_connect, on_refresh=self.refresh_ports,
             on_toggle_text=self.toggle_large_text)
         self.conn_bar.pack(fill="x")
@@ -66,8 +67,8 @@ class App(tk.Tk):
         self.after(POLL_MS, self._poll)
         self.after(HEARTBEAT_MS, self._heartbeat)
         self.after(REFRESH_MS, self._refresh)
-        if self.conn_bar.get_port():
-            self.after(200, self.toggle_connect)  # connect straight away if a board is found
+        if boards:
+            self.after(200, self._auto_connect, boards)
 
     # =============================================================== layout
     def toggle_large_text(self):
@@ -84,14 +85,22 @@ class App(tk.Tk):
         ports = list_ports()
         self.conn_bar.set_ports(ports)
         if not self.conn_bar.get_port() and ports:
-            self.conn_bar.set_port(find_board_port() or ports[0])
+            self.conn_bar.set_port((find_board_ports() or ports)[0])
 
     def toggle_connect(self):
         """Connect button: connect, or disconnect if already connected/retrying."""
         self.connection.toggle(self.conn_bar.get_port())
         self.conn_bar.set_connected(self.connection.want_connected)
 
+    def _auto_connect(self, boards):
+        """At startup: connect to whichever board is the conductor."""
+        if self.connection.want_connected:
+            return  # Connect was clicked first
+        self.connection.find_conductor(boards)
+        self.conn_bar.set_connected(self.connection.want_connected)
+
     def _on_opened(self):
+        self.conn_bar.set_port(self.connection.port)
         self.conductor.connected(time.monotonic())
         self._set_controls_enabled(True)
 

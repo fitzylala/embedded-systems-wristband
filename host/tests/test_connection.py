@@ -255,5 +255,71 @@ class NoUiTests(unittest.TestCase):
         self.assertEqual(subprocess.run([sys.executable, "-c", code], cwd=HOST).returncode, 0)
 
 
+class FindConductorTests(ConnectionTest):
+    """Several boards are plugged in and only one is the conductor."""
+
+    WRISTBAND_LINE = ("raw", "I (1234) presence: state=OUT RSSI_filtered=-100 dBm", 1.0)
+
+    def test_moves_on_from_a_wristband(self):
+        self.conn.find_conductor(["COM5", "COM6"])
+        wristband = self.conn.link
+        wristband.events.put(self.WRISTBAND_LINE)
+        self.conn.poll()
+        self.assertTrue(wristband.closed)
+        self.assertEqual(self.conn.port, "COM6")
+        self.assertIsNot(self.conn.link, wristband)
+        self.assertTrue(self.conn.want_connected)
+
+    def test_moves_on_from_a_silent_board(self):
+        self.conn.find_conductor(["COM5", "COM6"])
+        self.poll_until(103.0)
+        self.assertEqual(self.conn.port, "COM5")
+        self.poll_until(103.5)
+        self.assertEqual(self.conn.port, "COM6")
+
+    def test_stays_on_the_conductor(self):
+        self.conn.find_conductor(["COM5", "COM6"])
+        self.conn.link.events.put(("msg", {"type": "status"}, 1.0))
+        self.poll_until(120.0)
+        self.assertEqual([port for _, port in self.tries], ["COM5"])
+
+    def test_skips_a_port_that_will_not_open(self):
+        real_open = self.open_link
+
+        def open_link(port):
+            if port == "COM5":
+                raise OSError("busy")
+            return real_open(port)
+        self.conn._open_link = open_link
+        self.conn.find_conductor(["COM5", "COM6"])
+        self.assertEqual(self.conn.port, "COM6")
+        self.assertTrue(self.conn.want_connected)
+
+    def test_keeps_the_board_if_no_other_port_opens(self):
+        self.conn.find_conductor(["COM5", "COM6"])
+        link = self.conn.link
+        self.port_works = False
+        self.poll_until(110.0)
+        self.assertIs(self.conn.link, link)
+        self.assertFalse(link.closed)
+
+    def test_port_picked_by_hand_is_kept_but_wristband_is_reported_once(self):
+        self.connect()
+        for _ in range(3):
+            self.conn.link.events.put(self.WRISTBAND_LINE)
+        self.conn.poll()
+        errors = [c for c in self.take_calls() if c[0] == "log"]
+        self.assertEqual(len(errors), 1)
+        self.assertIn("COM5 is a wristband", errors[0][1])
+        self.assertEqual(self.conn.port, "COM5")
+
+    def test_disconnect_stops_the_search(self):
+        self.conn.find_conductor(["COM5", "COM6"])
+        self.conn.disconnect()
+        self.poll_until(120.0)
+        self.assertIsNone(self.conn.link)
+        self.assertEqual(len(self.tries), 1)
+
+
 if __name__ == "__main__":
     unittest.main()

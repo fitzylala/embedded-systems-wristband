@@ -14,6 +14,8 @@ python host_app.py
 
 Close any serial monitor (`idf.py monitor`, or the ESP-IDF extension's monitor) first: only one program can use the port at a time.
 
+On startup the app connects to the conductor by itself. If several boards are plugged in, it tries each one until it finds the board that sends conductor status. If you pick a port yourself and it turns out to be a wristband, the log says so.
+
 ## Files
 
 | File | Contents |
