@@ -13,6 +13,7 @@
 #include "esp_random.h"
 #include "esp_timer.h"
 #include "presence.h"
+#include "wb_config.h"
 #include "wristband.h"
 
 #define RX_QUEUE_LENGTH 8
@@ -22,11 +23,6 @@
 #define RECENT_CUES_LENGTH 16
 /* A large backwards jump in the conductor clock suggests a restart. */
 #define RESTART_JUMP_US 1000000ULL
-/* Ripple: a wristband whose beacons are at or above NEAR gets no delay; at or below FAR
- * it gets the cue's full ripple_delay_ms. In between, the delay grows evenly.
- * Starting values; calibrate by reading RSSI from `status` at known distances. */
-#define RIPPLE_RSSI_NEAR_DBM (-10)
-#define RIPPLE_RSSI_FAR_DBM (-60)
 
 static const char *TAG = "wristband";
 

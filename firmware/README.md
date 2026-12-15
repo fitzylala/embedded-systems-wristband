@@ -130,7 +130,7 @@ gcc -std=c11 -Wall -Wextra -Werror -I components/conductor -I components/protoco
 5. Walk a band away and back to check presence and calibrate RSSI thresholds;
    test while sending serial traffic and monitor beacon timing and lost status.
    Type `status` at known distances to read the RSSI, then set
-   `RIPPLE_RSSI_NEAR_DBM` and `RIPPLE_RSSI_FAR_DBM` in `radio_sync.c` so the ripple
+   `RIPPLE_RSSI_NEAR_DBM` and `RIPPLE_RSSI_FAR_DBM` in `components/config/include/wb_config.h` so the ripple
    spans the real range of your venue.
 
 Builds and computer tests cannot establish radio delivery, timing accuracy,
