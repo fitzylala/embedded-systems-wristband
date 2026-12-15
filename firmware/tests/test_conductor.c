@@ -26,25 +26,28 @@ static void test_show_state(void)
 static void test_band_list(void)
 {
     band_list_t list = {0};
-    proto_status_t a = {.device_id = 0xa3f2, .state = PRESENCE_OUT};
-    proto_status_t b = {.device_id = 0xb001, .state = PRESENCE_IN};
-    uint16_t id = 0;
-    assert(!band_list_remove_quiet(&list, BAND_QUIET_US, &id));
+    const uint8_t id_a[DEVICE_ID_SIZE] = {0xa4, 0xcf, 0x12, 0x00, 0xa3, 0xf2};
+    const uint8_t id_b[DEVICE_ID_SIZE] = {0xa4, 0xcf, 0x12, 0x00, 0xb0, 0x01};
+    status_report_t a = {.device_id = {0xa4, 0xcf, 0x12, 0x00, 0xa3, 0xf2}, .status.state = PRESENCE_OUT};
+    status_report_t b = {.device_id = {0xa4, 0xcf, 0x12, 0x00, 0xb0, 0x01}, .status.state = PRESENCE_IN};
+    uint8_t id[DEVICE_ID_SIZE] = {0};
+    assert(device_short_id(id_a) == 0xa3f2 && device_short_id(id_b) == 0xb001);
+    assert(!band_list_remove_quiet(&list, BAND_QUIET_US, id));
     assert(band_list_update(&list, &a, 1000));
     assert(band_list_update(&list, &b, 2000));
     assert(!band_list_update(&list, &a, 3000));
-    a.state = PRESENCE_IN;
+    a.status.state = PRESENCE_IN;
     assert(band_list_update(&list, &a, 4000) && list.count == 2);
-    assert(!band_list_remove_quiet(&list, 1999 + BAND_QUIET_US, &id));
-    assert(band_list_remove_quiet(&list, 2000 + BAND_QUIET_US, &id) && id == 0xb001);
-    assert(!band_list_remove_quiet(&list, 2000 + BAND_QUIET_US, &id) && list.count == 1);
-    assert(band_list_remove_quiet(&list, 4000 + BAND_QUIET_US, &id) && id == 0xa3f2);
+    assert(!band_list_remove_quiet(&list, 1999 + BAND_QUIET_US, id));
+    assert(band_list_remove_quiet(&list, 2000 + BAND_QUIET_US, id) && memcmp(id, id_b, sizeof(id)) == 0);
+    assert(!band_list_remove_quiet(&list, 2000 + BAND_QUIET_US, id) && list.count == 1);
+    assert(band_list_remove_quiet(&list, 4000 + BAND_QUIET_US, id) && memcmp(id, id_a, sizeof(id)) == 0);
     assert(list.count == 0);
     for (unsigned i = 0; i < MAX_BANDS; i++) {
-        a.device_id = (uint16_t)i;
+        a.device_id[DEVICE_ID_SIZE - 1] = (uint8_t)i;
         assert(band_list_update(&list, &a, 0));
     }
-    a.device_id = MAX_BANDS;
+    a.device_id[DEVICE_ID_SIZE - 1] = MAX_BANDS;
     assert(!band_list_update(&list, &a, 0) && list.count == MAX_BANDS);
 }
 
@@ -111,15 +114,16 @@ int main(void)
     assert(host_command_parse("{\"cmd\":\"start\"}", &command));
     assert(host_command_parse("{\"cmd\":\"heartbeat\"}", &command) == NULL && command.type == COMMAND_HEARTBEAT);
     assert(host_command_parse("{\"id\":1,\"cmd\":\"set\",\"param\":\"tx_power\",\"value\":20}", &command) == NULL && command.tx_power == 20);
-    proto_status_t status = {.device_id = 0xa3f2, .rssi_f = -58, .state = PRESENCE_IN,
-                             .offset_us = -140, .missed_frames = 2};
-    proto_header_init(&status.hdr, PKT_STATUS, 1);
+    status_report_t report = {.device_id = {0xa4, 0xcf, 0x12, 0x00, 0xa3, 0xf2},
+                              .status = {.rssi_f = -58, .state = PRESENCE_IN,
+                                         .offset_us = -140, .missed_frames = 2}};
+    proto_header_init(&report.status.hdr, PKT_STATUS, 1);
     char output[128];
-    assert(host_format_band(output, sizeof(output), &status));
-    assert(strcmp(output, "{\"type\":\"band\",\"dev\":\"A3F2\",\"rssi\":-58,\"state\":\"IN\",\"offset_us\":-140,\"missed\":2}") == 0);
-    assert(!host_format_band(output, 4, &status));
-    status.state = 9;
-    assert(!host_format_band(output, sizeof(output), &status));
+    assert(host_format_band(output, sizeof(output), &report));
+    assert(strcmp(output, "{\"type\":\"band\",\"dev\":\"A4CF1200A3F2\",\"rssi\":-58,\"state\":\"IN\",\"offset_us\":-140,\"missed\":2}") == 0);
+    assert(!host_format_band(output, 4, &report));
+    report.status.state = 9;
+    assert(!host_format_band(output, sizeof(output), &report));
     puts("conductor tests passed");
     return 0;
 }

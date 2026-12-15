@@ -9,7 +9,6 @@
 #include <string.h>
 
 #include "esp_log.h"
-#include "esp_mac.h"
 #include "esp_now.h"
 #include "esp_random.h"
 #include "esp_timer.h"
@@ -191,10 +190,9 @@ static void handle_beacon(const received_packet_t *packet, radio_state_t *state)
 
 static void status_task(void *arg)
 {
-    uint8_t mac[ESP_NOW_ETH_ALEN], conductor[ESP_NOW_ETH_ALEN];
+    uint8_t conductor[ESP_NOW_ETH_ALEN];
     uint8_t previous[ESP_NOW_ETH_ALEN] = {0};
     bool have_previous = false;
-    ESP_ERROR_CHECK(esp_read_mac(mac, ESP_MAC_WIFI_STA));
     uint16_t seq = 0;
     for (;;) {
         if (xQueueReceive(status_requests, conductor, portMAX_DELAY) != pdTRUE) continue;
@@ -221,7 +219,6 @@ static void status_task(void *arg)
         clock_snapshot_t clock = radio_sync_read_clock();
         proto_status_t status = {0};
         proto_header_init(&status.hdr, PKT_STATUS, seq++);
-        status.device_id = ((uint16_t)mac[4] << 8) | mac[5];
         status.rssi_f = (int8_t)presence.rssi;
         status.state = (uint8_t)presence.state;
         uint32_t offset_low = (uint32_t)clock.offset_us;

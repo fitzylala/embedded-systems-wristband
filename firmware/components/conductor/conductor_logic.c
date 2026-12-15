@@ -104,16 +104,19 @@ const char *host_command_parse(const char *line, host_command_t *command)
     return error;
 }
 
-bool host_format_band(char *buffer, size_t size, const proto_status_t *status)
+bool host_format_band(char *buffer, size_t size, const status_report_t *report)
 {
     proto_type_t type;
-    if (!status || !proto_validate((const uint8_t *)status, sizeof(*status), &type) ||
-        type != PKT_STATUS || status->state > PRESENCE_LEAVING) return false;
+    if (!report || !proto_validate((const uint8_t *)&report->status, sizeof(report->status), &type) ||
+        type != PKT_STATUS || report->status.state > PRESENCE_LEAVING) return false;
+    const proto_status_t *status = &report->status;
     const char *state = status->state == PRESENCE_IN ? "IN" :
                         status->state == PRESENCE_LEAVING ? "LEAVING" : "OUT";
     int written = snprintf(buffer, size,
-        "{\"type\":\"band\",\"dev\":\"%04X\",\"rssi\":%d,\"state\":\"%s\","
-        "\"offset_us\":%" PRId32 ",\"missed\":%u}", (unsigned)status->device_id,
+        "{\"type\":\"band\",\"dev\":\"%02X%02X%02X%02X%02X%02X\",\"rssi\":%d,\"state\":\"%s\","
+        "\"offset_us\":%" PRId32 ",\"missed\":%u}",
+        report->device_id[0], report->device_id[1], report->device_id[2],
+        report->device_id[3], report->device_id[4], report->device_id[5],
         (int)status->rssi_f, state, status->offset_us, (unsigned)status->missed_frames);
     return written >= 0 && (size_t)written < size;
 }
@@ -150,29 +153,35 @@ void show_state_set_running(show_state_t *state, bool running)
     state->fallback = false;
 }
 
-bool band_list_update(band_list_t *list, const proto_status_t *status, int64_t now_us)
+bool band_list_update(band_list_t *list, const status_report_t *report, int64_t now_us)
 {
     unsigned i = 0;
-    while (i < list->count && list->bands[i].device_id != status->device_id) i++;
+    while (i < list->count &&
+           memcmp(list->bands[i].device_id, report->device_id, DEVICE_ID_SIZE) != 0) i++;
     if (i == MAX_BANDS) return false;
     bool is_new = i == list->count;
     if (is_new) list->count++;
-    bool changed = is_new || list->bands[i].state != status->state;
-    list->bands[i].device_id = status->device_id;
-    list->bands[i].state = status->state;
+    bool changed = is_new || list->bands[i].state != report->status.state;
+    memcpy(list->bands[i].device_id, report->device_id, DEVICE_ID_SIZE);
+    list->bands[i].state = report->status.state;
     list->bands[i].seen_us = now_us;
     return changed;
 }
 
-bool band_list_remove_quiet(band_list_t *list, int64_t now_us, uint16_t *device_id)
+bool band_list_remove_quiet(band_list_t *list, int64_t now_us, uint8_t device_id[DEVICE_ID_SIZE])
 {
     for (unsigned i = 0; i < list->count; i++) {
         if (now_us - list->bands[i].seen_us < BAND_QUIET_US) continue;
-        *device_id = list->bands[i].device_id;
+        memcpy(device_id, list->bands[i].device_id, DEVICE_ID_SIZE);
         list->bands[i] = list->bands[--list->count];
         return true;
     }
     return false;
+}
+
+unsigned device_short_id(const uint8_t device_id[DEVICE_ID_SIZE])
+{
+    return ((unsigned)device_id[DEVICE_ID_SIZE - 2] << 8) | device_id[DEVICE_ID_SIZE - 1];
 }
 
 void event_line_add(event_line_t *line, const char *format, ...)

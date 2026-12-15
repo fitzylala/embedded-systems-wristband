@@ -25,7 +25,16 @@ const char *host_command_parse(const char *line, host_command_t *command);
 bool host_prepare_cue(proto_cue_t *cue, uint16_t id, uint32_t delay_ms,
                       uint64_t received_at_us, size_t queued);
 
-bool host_format_band(char *buffer, size_t size, const proto_status_t *status);
+/* A wristband's ID is the MAC address of the board that sent its STATUS. */
+#define DEVICE_ID_SIZE 6
+
+/* A received STATUS together with the sender's MAC address (from ESP-NOW). */
+typedef struct {
+    uint8_t device_id[DEVICE_ID_SIZE];
+    proto_status_t status;
+} status_report_t;
+
+bool host_format_band(char *buffer, size_t size, const status_report_t *report);
 
 typedef struct {
     bool host, running, fallback;
@@ -43,7 +52,7 @@ void show_state_set_running(show_state_t *state, bool running);
 
 typedef struct {
     struct {
-        uint16_t device_id;
+        uint8_t device_id[DEVICE_ID_SIZE];
         uint8_t state; /* proto_presence_t */
         int64_t seen_us;
     } bands[MAX_BANDS];
@@ -51,9 +60,12 @@ typedef struct {
 } band_list_t;
 
 /* Record a report. Returns true if the wristband is new or changed state. */
-bool band_list_update(band_list_t *list, const proto_status_t *status, int64_t now_us);
+bool band_list_update(band_list_t *list, const status_report_t *report, int64_t now_us);
 /* Remove one wristband that has gone quiet. Returns false if there are none. */
-bool band_list_remove_quiet(band_list_t *list, int64_t now_us, uint16_t *device_id);
+bool band_list_remove_quiet(band_list_t *list, int64_t now_us, uint8_t device_id[DEVICE_ID_SIZE]);
+
+/* The last two MAC bytes, as 4 hex digits: short enough for the 16-character LCD. */
+unsigned device_short_id(const uint8_t device_id[DEVICE_ID_SIZE]);
 
 /* ---- Text for the 16x2 LCD ---- */
 #define LCD_TEXT_SIZE 17             /* 16 characters and the terminator */

@@ -79,7 +79,6 @@ typedef struct __attribute__((packed))
 typedef struct __attribute__((packed))
 {
     proto_header_t hdr;
-    uint16_t device_id;
     int8_t rssi_f;     /* filtered RSSI, dBm */
     uint8_t state;     /* proto_presence_t */
     int32_t offset_us; /* low 32 bits of the clock offset */
@@ -90,7 +89,7 @@ typedef struct __attribute__((packed))
 _Static_assert(sizeof(proto_header_t) == 6, "header must be 6 bytes");
 _Static_assert(sizeof(proto_beacon_t) == 15, "BEACON must be 15 bytes");
 _Static_assert(sizeof(proto_cue_t) == 28, "CUE must be 28 bytes");
-_Static_assert(sizeof(proto_status_t) == 16, "STATUS must be 16 bytes");
+_Static_assert(sizeof(proto_status_t) == 14, "STATUS must be 14 bytes");
 
 /* Fill in a header with the magic byte and our conductor ID. */
 void proto_header_init(proto_header_t *hdr, proto_type_t type, uint16_t seq);

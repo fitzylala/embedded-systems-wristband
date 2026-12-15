@@ -16,7 +16,7 @@ class BandTable(Card):
 
     def __init__(self, parent, *, empty_font):
         super().__init__(parent, "Wristbands")
-        cols = (("dev", "Device", 80), ("rssi", "RSSI (dBm)", 90), ("state", "State", 90),
+        cols = (("dev", "Device", 130), ("rssi", "RSSI (dBm)", 90), ("state", "State", 90),
                 ("offset", "Clock offset", 110), ("missed", "Missed frames", 110),
                 ("seen", "Last report", 100))
         self._table = ttk.Treeview(self.body, columns=[c[0] for c in cols], show="headings",

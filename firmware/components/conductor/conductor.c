@@ -129,9 +129,11 @@ static void broadcaster_task(void *arg)
 static void receive_callback(const esp_now_recv_info_t *info, const uint8_t *data, int len)
 {
     if (!info || !data || len != sizeof(proto_status_t)) return;
-    proto_status_t status;
-    memcpy(&status, data, sizeof(status));
-    xQueueSend(status_queue, &status, 0);
+    status_report_t report;
+    /* The sender's MAC address is its device ID, so STATUS does not carry one. */
+    memcpy(report.device_id, info->src_addr, DEVICE_ID_SIZE);
+    memcpy(&report.status, data, sizeof(report.status));
+    xQueueSend(status_queue, &report, 0);
 }
 
 static void print_status(bool running, bool host)
@@ -176,9 +178,9 @@ static void update_lcd(const show_state_t *state, band_list_t *bands, event_line
     while (xQueueReceive(warning_queue, &warning, 0) == pdTRUE) {
         event_line_warn(events, now, "%s", WARNING_TEXT[warning]);
     }
-    uint16_t device_id;
-    while (band_list_remove_quiet(bands, now, &device_id)) {
-        event_line_add(events, "Band %04X lost", (unsigned)device_id);
+    uint8_t device_id[DEVICE_ID_SIZE];
+    while (band_list_remove_quiet(bands, now, device_id)) {
+        event_line_add(events, "Band %04X lost", device_short_id(device_id));
     }
     char status[LCD_TEXT_SIZE];
     lcd_format_status(status, state->running, state->host, bands->count);
@@ -215,13 +217,13 @@ static void host_task(void *arg)
             print_status(state.running, state.host);
             next_status = now + 1000000;
         }
-        proto_status_t report;
+        status_report_t report;
         while (xQueueReceive(status_queue, &report, 0) == pdTRUE) {
             char band_line[128];
             if (!host_format_band(band_line, sizeof(band_line), &report)) continue;
             printf("%s\n", band_line);
             if (band_list_update(&bands, &report, now)) {
-                event_line_add(&events, "Band %04X %s", (unsigned)report.device_id, lcd_presence_name(report.state));
+                event_line_add(&events, "Band %04X %s", device_short_id(report.device_id), lcd_presence_name(report.status.state));
             }
         }
         if (now >= next_lcd) {
@@ -280,7 +282,7 @@ static void host_task(void *arg)
 esp_err_t conductor_start(void)
 {
     cue_queue = xQueueCreate(QUEUE_LENGTH, sizeof(proto_cue_t));
-    status_queue = xQueueCreate(QUEUE_LENGTH, sizeof(proto_status_t));
+    status_queue = xQueueCreate(QUEUE_LENGTH, sizeof(status_report_t));
     warning_queue = xQueueCreate(QUEUE_LENGTH, sizeof(warning_t));
     ESP_RETURN_ON_FALSE(cue_queue && status_queue && warning_queue, ESP_ERR_NO_MEM, TAG, "create queues");
     esp_now_peer_info_t peer = {0};
