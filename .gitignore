@@ -6,3 +6,7 @@ __pycache__/
 
 # Notes for Claude sessions
 CLAUDE.md
+
+# Python virtual environments
+.venv/
+venv/
