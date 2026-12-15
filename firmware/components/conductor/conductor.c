@@ -165,7 +165,7 @@ static void add_command_event(event_line_t *events, const host_command_t *comman
     case COMMAND_START: event_line_add(events, "Show started"); break;
     case COMMAND_STOP: event_line_add(events, "Show stopped"); break;
     case COMMAND_CUE:
-        event_line_add(events, "Cue #%u %s", (unsigned)command->id, lcd_pattern_name(command->cue.pattern));
+        event_line_add(events, "Cue #%u", (unsigned)command->id);
         break;
     case COMMAND_SET: event_line_add(events, "TX power %d dBm", command->tx_power); break;
     case COMMAND_HEARTBEAT: break;
@@ -206,7 +206,7 @@ static void host_task(void *arg)
             event_line_add(&events, "Host lost");
         }
         if (state.running && now >= next_show) {
-            proto_cue_t cue = {.pattern = PATTERN_SOLID, .section_mask = UINT32_MAX,
+            proto_cue_t cue = {.section_mask = UINT32_MAX,
                 .r = colour == 0 ? 255 : 0, .g = colour == 1 ? 255 : 0,
                 .b = colour == 2 ? 255 : 0, .duration_ms = 1000};
             if (!enqueue_cue(cue, 300, now)) ESP_LOGW(TAG, "default cue queue full");
@@ -255,7 +255,8 @@ static void host_task(void *arg)
                 case COMMAND_START:
                     show_state_set_running(&state, true); next_show = received_at; break;
                 case COMMAND_STOP: {
-                    proto_cue_t off = {.pattern = PATTERN_OFF, .section_mask = UINT32_MAX};
+                    /* A cue with a duration of 0 ends at once, which turns the LEDs off. */
+                    proto_cue_t off = {.section_mask = UINT32_MAX, .duration_ms = 0};
                     if (!enqueue_cue(off, 200, received_at)) error = "cue queue full or busy";
                     else show_state_set_running(&state, false);
                     break;

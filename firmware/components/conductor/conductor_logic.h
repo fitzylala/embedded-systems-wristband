@@ -85,5 +85,4 @@ void event_line_warn(event_line_t *line, int64_t now_us, const char *format, ...
 const char *event_line_text(const event_line_t *line, int64_t now_us);
 
 void lcd_format_status(char text[LCD_TEXT_SIZE], bool running, bool host, unsigned bands);
-const char *lcd_pattern_name(uint8_t pattern);
 const char *lcd_presence_name(uint8_t state);

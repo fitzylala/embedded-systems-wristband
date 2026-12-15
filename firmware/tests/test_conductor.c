@@ -54,8 +54,8 @@ static void test_band_list(void)
 static void test_event_line(void)
 {
     event_line_t line = {0};
-    event_line_add(&line, "Cue #%u %s", 9999u, lcd_pattern_name(PATTERN_RIPPLE));
-    assert(strcmp(event_line_text(&line, 0), "Cue #9999 RIPPLE") == 0);
+    event_line_add(&line, "Cue #%u", 9999u);
+    assert(strcmp(event_line_text(&line, 0), "Cue #9999") == 0);
     event_line_add(&line, "Band %04X %s", 0xA3F2u, lcd_presence_name(PRESENCE_LEAVING));
     assert(strcmp(event_line_text(&line, 0), "Band A3F2 LEAVE") == 0);
 
@@ -91,11 +91,11 @@ int main(void)
     test_event_line();
     test_lcd_status();
     host_command_t command;
-    const char *valid = "{\"id\":7,\"cmd\":\"cue\",\"pattern\":\"ripple\","
+    const char *valid = "{\"id\":7,\"cmd\":\"cue\","
                         "\"rgb\":[0,128,255],\"sections\":[0,31],\"delay_ms\":200}";
     assert(host_command_parse(valid, &command) == NULL);
     assert(command.has_id && command.id == 7 && command.type == COMMAND_CUE);
-    assert(command.cue.pattern == PATTERN_RIPPLE && command.cue.g == 128);
+    assert(command.cue.g == 128);
     assert(command.cue.section_mask == (UINT32_C(1) | (UINT32_C(1) << 31)));
     assert(command.delay_ms == 200 && command.cue.duration_ms == 1000 && command.cue.ripple_step_ms == 150);
     assert(host_prepare_cue(&command.cue, 9, 200, 123456, 1));
@@ -103,10 +103,10 @@ int main(void)
     assert(!host_prepare_cue(&command.cue, 9, 200, 123456, 2));
     assert(!host_prepare_cue(&command.cue, 9, 10000, 0, 8));
     assert(!host_prepare_cue(&command.cue, 9, 200, INT64_MAX, 0));
-    assert(host_command_parse("{\"id\":2,\"cmd\":\"cue\",\"pattern\":\"flash\"}", &command));
+    assert(host_command_parse("{\"id\":2,\"cmd\":\"cue\"}", &command));
     assert(command.has_id && command.id == 2);
-    assert(host_command_parse("{\"id\":3,\"cmd\":\"cue\",\"pattern\":\"off\",\"rgb\":[0,0,0],\"sections\":[32],\"delay_ms\":200}", &command));
-    assert(host_command_parse("{\"id\":3,\"cmd\":\"cue\",\"pattern\":\"off\",\"rgb\":[0,0,0],\"sections\":[0],\"delay_ms\":199}", &command));
+    assert(host_command_parse("{\"id\":3,\"cmd\":\"cue\",\"rgb\":[0,0,0],\"sections\":[32],\"delay_ms\":200}", &command));
+    assert(host_command_parse("{\"id\":3,\"cmd\":\"cue\",\"rgb\":[0,0,0],\"sections\":[0],\"delay_ms\":199}", &command));
     assert(host_command_parse("{\"id\":3,\"cmd\":\"set\",\"param\":\"tx_power\",\"value\":8.5}", &command));
     assert(host_command_parse("{\"id\":3,\"cmd\":\"set\",\"param\":\"tx_power\",\"value\":21}", &command));
     assert(host_command_parse("{\"id\":3,\"cmd\":\"unknown\"}", &command) && command.has_id);

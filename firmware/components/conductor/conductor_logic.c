@@ -29,13 +29,6 @@ static bool integer(const cJSON *item, int min, int max, int *out)
 
 static const char *parse_cue(const cJSON *root, host_command_t *command)
 {
-    const cJSON *pattern = cJSON_GetObjectItemCaseSensitive(root, "pattern");
-    if (!cJSON_IsString(pattern)) return "invalid pattern";
-    if (strcmp(pattern->valuestring, "off") == 0) command->cue.pattern = PATTERN_OFF;
-    else if (strcmp(pattern->valuestring, "solid") == 0) command->cue.pattern = PATTERN_SOLID;
-    else if (strcmp(pattern->valuestring, "ripple") == 0) command->cue.pattern = PATTERN_RIPPLE;
-    else return "unsupported pattern";
-
     const cJSON *rgb = cJSON_GetObjectItemCaseSensitive(root, "rgb");
     if (!cJSON_IsArray(rgb) || cJSON_GetArraySize(rgb) != 3) return "invalid rgb";
     int color[3];
@@ -212,16 +205,6 @@ void lcd_format_status(char text[LCD_TEXT_SIZE], bool running, bool host, unsign
 {
     snprintf(text, LCD_TEXT_SIZE, "%s Host:%s B:%u", running ? "RUN" : "OFF",
              host ? "OK" : "--", bands);
-}
-
-const char *lcd_pattern_name(uint8_t pattern)
-{
-    switch (pattern) {
-    case PATTERN_OFF: return "OFF";
-    case PATTERN_SOLID: return "SOLID";
-    case PATTERN_RIPPLE: return "RIPPLE";
-    default: return "?";
-    }
 }
 
 /* Shorter than the names in host_format_band, to fit the LCD. */
