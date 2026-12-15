@@ -51,9 +51,9 @@ python -m unittest discover tests -v
 
 The show does not depend on the laptop. If the app is closed or the cable is pulled:
 
-- The conductor stops receiving heartbeats, reports `"host": false` after 3 s and runs its stored default show.
+- The conductor reports `"host": false` after 3 s and starts the built-in default show.
 - The app stays open, greys out the last known data, disables the command buttons, and retries the same port every 2 s.
-- When the port is back, the app reconnects by itself and the conductor sends its status again.
+- When the port is back, the app reconnects by itself. On the first heartbeat the conductor stops issuing fallback cues and immediately sends status; cues already scheduled on wristbands can still play.
 
 The app opens the port with DTR and RTS held low, so connecting or reconnecting does not reset the conductor.
 
@@ -79,12 +79,12 @@ Cue fields:
 
 | Field | Meaning |
 | --- | --- |
-| `pattern` | `off`, `solid`, `flash` or `ripple` (`proto_pattern_t`) |
+| `pattern` | `off`, `solid` or `ripple`. Flash is not implemented and is rejected |
 | `rgb` | Logical colour, each 0-255, before each LED backend's own correction |
 | `sections` | Section numbers that play the cue, counted from 0. Section n is bit n of the CUE packet's `section_mask`. In a ripple, section n starts `n × ripple_step_ms` later |
-| `delay_ms` | Lead time: the cue's target time is this far after the conductor receives the command |
-| `ripple_step_ms` | Optional. Delay per section for `ripple`. Conductor default if missing |
-| `duration_ms` | Optional. How long the cue lasts. Conductor default if missing |
+| `delay_ms` | Lead time in milliseconds (200-10,000): the target is this far after the conductor receives the command |
+| `ripple_step_ms` | Optional. Delay per section for `ripple`; defaults to 150 ms |
+| `duration_ms` | Optional. How long the cue lasts; defaults to 1,000 ms |
 
 Settings:
 
@@ -105,9 +105,10 @@ Settings:
 - `dev` is the wristband's 2-byte `device_id` as 4 hex digits.
 - `state` is `IN`, `LEAVING` or `OUT` (`proto_presence_t`).
 
-### To confirm with the conductor's author
+### Implementation notes
 
-These two follow the defaults above, but the spec does not fix them:
+The default show cycles through red, green and blue solid cues across all sections, changing colour every second. Start runs this loop; Stop stops issuing it and sends an off cue. A previously scheduled cue cannot be cancelled by the current radio protocol and may still run later. Confirm the demonstration sequence with the lead.
 
-1. Sections are numbered from 0 (no conversion to `section_mask` bits).
-2. `tx_power` is in whole dBm.
+An `ack` confirms that the command was accepted for broadcast, not that any wristband received or displayed it. A cue may be rejected when the broadcaster is busy. `beacons_sent` counts beacons accepted by ESP-NOW, and `cues_sent` counts cues whose first transmission was accepted. ESP-NOW broadcast provides no delivery confirmation. Requested TX power is in whole dBm; the radio may use a supported hardware power level near the request.
+
+A beacon requests status once per second. Replies are randomly delayed by up to 80 ms, so some may collide or be lost. Device IDs use the last two MAC bytes and can collide; they are suitable only for the small demo. Offset and missed-frame reports contain the low 32 and 16 bits respectively. The interface accepts sections 0-31, while the current window offers checkboxes for sections 0-3.

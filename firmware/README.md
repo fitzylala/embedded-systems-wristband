@@ -21,6 +21,27 @@ RSSI, clock offset and missed frames. Type `section 3` (using any number from 0 
 save a new section, then restart the wristband to apply it. A saved section
 takes precedence over the SDK configuration setting.
 
+## Conductor and laptop
+
+Build and flash the conductor role and connect it to the laptop by USB. Run
+the app in `../host` as described in its README. The conductor sends beacons
+every 100 ms and asks for wristband status once a second. Cue broadcasts use
+the existing protocol and are repeated three times; wristbands reply after a
+short random delay. These are wireless messages and can be lost.
+
+The demo show cycles through red, green and blue every second at startup and when
+the host heartbeat has been absent for three seconds. The first heartbeat
+stops issuing fallback cues; Start and Stop control the built-in loop. Stop
+also sends an off cue, but cannot cancel cues already scheduled on a band.
+The sequence is a placeholder for the lead to confirm.
+
+See the host README for the JSON interface, cue lead times, acknowledgement
+meaning, supported patterns, status field limits and transmit-power units.
+
+The conductor code has two parts: `conductor.c` handles the timer, radio and
+serial tasks; `conductor_logic.c` handles command validation, cue preparation,
+status formatting and show state. The latter is also tested on the computer.
+
 ## Wristband code map
 
 - `radio_sync.c`: receives packets, updates the clock, and queues cues.
@@ -61,3 +82,29 @@ To check the presence state transitions, run:
 gcc -std=c11 -Wall -Wextra -Werror -I components/wristband -I components/protocol/include tests/test_presence.c components/wristband/presence_logic.c -o "$env:TEMP\wristband-presence-tests.exe"
 & "$env:TEMP\wristband-presence-tests.exe"
 ```
+
+The conductor tests use ESP-IDF's bundled cJSON. With `IDF_PATH` set to the
+ESP-IDF installation, run:
+
+```powershell
+gcc -std=c11 -Wall -Wextra -Werror -I components/conductor -I components/protocol/include -I "$env:IDF_PATH/components/json/cJSON" tests/test_conductor.c components/conductor/conductor_logic.c components/protocol/protocol.c "$env:IDF_PATH/components/json/cJSON/cJSON.c" -o "$env:TEMP/wristband-conductor-tests.exe"
+& "$env:TEMP/wristband-conductor-tests.exe"
+```
+
+## Hardware check
+
+1. Flash one conductor and at least two wristbands; configure different band
+   sections and allow them to enter the IN state near the conductor.
+2. Connect the host app. Check status and distinct band rows, then send off,
+   solid and ripple cues to selected sections. Check that unselected bands do
+   not change and that each repeated cue is applied once.
+3. Use IO13 and a logic analyser to measure application skew. Test both LED
+   types if available; IO13 does not measure the physical LED output.
+4. Test Start, Stop, malformed commands, busy cue queues and TX power changes.
+   Close the app to check the three-second fallback and reconnect. If removing
+   the cable, power the conductor independently.
+5. Walk a band away and back to check presence and calibrate RSSI thresholds;
+   test while sending serial traffic and monitor beacon timing and lost status.
+
+Builds and computer tests cannot establish radio delivery, timing accuracy,
+RSSI thresholds, power calibration or actual LED behaviour.

@@ -9,9 +9,12 @@
 #include <string.h>
 
 #include "esp_log.h"
+#include "esp_mac.h"
 #include "esp_now.h"
+#include "esp_random.h"
 #include "esp_timer.h"
 #include "presence.h"
+#include "wristband.h"
 
 #define RX_QUEUE_LENGTH 8
 #define RADIO_TASK_STACK 4096
@@ -29,6 +32,7 @@ typedef struct {
     size_t len;
     int8_t rssi;
     int64_t received_at_us;
+    uint8_t sender[ESP_NOW_ETH_ALEN];
 } received_packet_t;
 
 /* A repeated cue has the same ID and target time as the original. */
@@ -39,6 +43,7 @@ typedef struct {
 
 static QueueHandle_t rx_queue;
 static QueueHandle_t cue_queue;
+static QueueHandle_t status_requests;
 static TaskHandle_t cue_task_handle;
 static uint8_t wristband_section;
 static portMUX_TYPE clock_lock = portMUX_INITIALIZER_UNLOCKED;
@@ -58,7 +63,7 @@ static void receive_callback(const esp_now_recv_info_t *info,
 {
     /* Timestamp before queueing: task scheduling may add extra delay. */
     int64_t received_at_us = esp_timer_get_time();
-    if (info == NULL || info->rx_ctrl == NULL || data == NULL ||
+    if (info == NULL || info->rx_ctrl == NULL || info->src_addr == NULL || data == NULL ||
         (len != (int)sizeof(proto_beacon_t) && len != (int)sizeof(proto_cue_t))) {
         return;
     }
@@ -68,6 +73,7 @@ static void receive_callback(const esp_now_recv_info_t *info,
     memcpy(received.bytes, data, received.len);
     received.rssi = info->rx_ctrl->rssi;
     received.received_at_us = received_at_us;
+    memcpy(received.sender, info->src_addr, sizeof(received.sender));
     /* A full queue drops this packet rather than blocking the Wi-Fi task. */
     xQueueSend(rx_queue, &received, 0);
 }
@@ -169,12 +175,60 @@ static void handle_beacon(const received_packet_t *packet, radio_state_t *state)
     xTaskNotifyGive(cue_task_handle);
     state->beacon_count++;
 
+    if (beacon.flags & BEACON_FLAG_STATUS_REQ) {
+        /* Only the newest request matters if the status worker is busy. */
+        xQueueOverwrite(status_requests, packet->sender);
+    }
+
     /* Report the first beacon, then about once a second. */
     if (state->beacon_count == 1 || state->beacon_count % 10 == 0) {
         ESP_LOGI(TAG, "beacons=%lu seq=%u RSSI=%d dBm offset=%" PRId64
                  " us filtered=%" PRId64 " us",
                  state->beacon_count, (unsigned)beacon.hdr.seq, (int)packet->rssi,
                  offset_us, state->filtered_offset_us);
+    }
+}
+
+static void status_task(void *arg)
+{
+    uint8_t mac[ESP_NOW_ETH_ALEN], conductor[ESP_NOW_ETH_ALEN];
+    uint8_t previous[ESP_NOW_ETH_ALEN] = {0};
+    bool have_previous = false;
+    ESP_ERROR_CHECK(esp_read_mac(mac, ESP_MAC_WIFI_STA));
+    uint16_t seq = 0;
+    for (;;) {
+        if (xQueueReceive(status_requests, conductor, portMAX_DELAY) != pdTRUE) continue;
+        /* Spread replies from the small demo group over the next 80 ms. */
+        vTaskDelay(pdMS_TO_TICKS(esp_random() % 81));
+        if (have_previous && memcmp(previous, conductor, sizeof(previous)) != 0) {
+            esp_now_del_peer(previous);
+            have_previous = false;
+        }
+        if (!esp_now_is_peer_exist(conductor)) {
+            esp_now_peer_info_t peer = {0};
+            memcpy(peer.peer_addr, conductor, sizeof(conductor));
+            peer.channel = ESPNOW_CHANNEL;
+            peer.ifidx = WIFI_IF_STA;
+            esp_err_t error = esp_now_add_peer(&peer);
+            if (error != ESP_OK) {
+                ESP_LOGW(TAG, "status peer: %s", esp_err_to_name(error));
+                continue;
+            }
+        }
+        memcpy(previous, conductor, sizeof(previous));
+        have_previous = true;
+        presence_status_t presence = presence_get_status();
+        clock_snapshot_t clock = radio_sync_read_clock();
+        proto_status_t status = {0};
+        proto_header_init(&status.hdr, PKT_STATUS, seq++);
+        status.device_id = ((uint16_t)mac[4] << 8) | mac[5];
+        status.rssi_f = (int8_t)presence.rssi;
+        status.state = (uint8_t)presence.state;
+        uint32_t offset_low = (uint32_t)clock.offset_us;
+        memcpy(&status.offset_us, &offset_low, sizeof(offset_low));
+        status.missed_frames = (uint16_t)wristband_get_missed_frames();
+        esp_err_t error = esp_now_send(conductor, (const uint8_t *)&status, sizeof(status));
+        if (error != ESP_OK) ESP_LOGW(TAG, "status send: %s", esp_err_to_name(error));
     }
 }
 
@@ -209,9 +263,25 @@ esp_err_t radio_sync_start(QueueHandle_t output_queue, TaskHandle_t output_task,
     rx_queue = xQueueCreate(RX_QUEUE_LENGTH, sizeof(received_packet_t));
     if (rx_queue == NULL) return ESP_ERR_NO_MEM;
 
+    status_requests = xQueueCreate(1, ESP_NOW_ETH_ALEN);
+    if (status_requests == NULL) {
+        vQueueDelete(rx_queue);
+        return ESP_ERR_NO_MEM;
+    }
+
+    TaskHandle_t status_task_handle;
+    if (xTaskCreatePinnedToCore(status_task, "band_status", 3072, NULL, 3,
+                                &status_task_handle, RADIO_TASK_CORE) != pdPASS) {
+        vQueueDelete(status_requests);
+        vQueueDelete(rx_queue);
+        return ESP_ERR_NO_MEM;
+    }
+
     TaskHandle_t radio_task_handle;
     if (xTaskCreatePinnedToCore(radio_task, "radio", RADIO_TASK_STACK, NULL,
                                 RADIO_TASK_PRIORITY, &radio_task_handle, RADIO_TASK_CORE) != pdPASS) {
+        vTaskDelete(status_task_handle);
+        vQueueDelete(status_requests);
         vQueueDelete(rx_queue);
         return ESP_ERR_NO_MEM;
     }
@@ -219,6 +289,8 @@ esp_err_t radio_sync_start(QueueHandle_t output_queue, TaskHandle_t output_task,
     esp_err_t error = esp_now_register_recv_cb(receive_callback);
     if (error != ESP_OK) {
         vTaskDelete(radio_task_handle);
+        vTaskDelete(status_task_handle);
+        vQueueDelete(status_requests);
         vQueueDelete(rx_queue);
     }
     return error;

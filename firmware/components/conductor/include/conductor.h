@@ -1,7 +1,7 @@
 /*
  * Conductor role: the real-time master clock.
  *
- * Broadcasts a BEACON every 100 ms, timed by a gptimer interrupt.
+ * Broadcasts timed cues and beacons, and connects status to the serial host.
  */
 #pragma once
 

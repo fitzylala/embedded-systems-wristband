@@ -31,7 +31,7 @@ BAUD = 115200
 
 # Light patterns and presence states, matching proto_pattern_t and
 # proto_presence_t in firmware/components/protocol/include/protocol.h.
-PATTERNS = ("off", "solid", "flash", "ripple")
+PATTERNS = ("off", "solid", "ripple")
 STATES = ("IN", "LEAVING", "OUT")
 
 # ESP_LOG colours its output with ANSI escape codes such as "\x1b[0;32m".
@@ -190,6 +190,15 @@ class ConductorLink:
         """
         if pattern not in PATTERNS:
             raise ValueError(f"unknown pattern {pattern!r}")
+        if len(rgb) != 3 or any(not isinstance(c, int) or not 0 <= c <= 255 for c in rgb):
+            raise ValueError("rgb must have three values from 0 to 255")
+        if not sections or any(not isinstance(s, int) or not 0 <= s <= 31 for s in sections):
+            raise ValueError("sections must contain values from 0 to 31")
+        if not isinstance(delay_ms, int) or not 200 <= delay_ms <= 10000:
+            raise ValueError("delay_ms must be 200 to 10000")
+        for value in (ripple_step_ms, duration_ms):
+            if value is not None and (not isinstance(value, int) or not 0 <= value <= 65535):
+                raise ValueError("step and duration must be 0 to 65535")
         fields = {
             "pattern": pattern,
             "rgb": [int(c) for c in rgb],
