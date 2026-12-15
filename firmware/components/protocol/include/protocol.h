@@ -60,7 +60,6 @@ typedef struct __attribute__((packed))
     uint16_t cue_id;         /* same for every repeat, used to de-duplicate */
     uint64_t target_time_us; /* in conductor time */
     uint8_t r, g, b;         /* logical colour, before per-backend correction */
-    uint32_t section_mask;   /* bit n set = section n plays this cue */
     uint16_t ripple_step_ms; /* not used yet: becomes the distance-based ripple delay */
     uint16_t duration_ms;
 } proto_cue_t;
@@ -78,7 +77,7 @@ typedef struct __attribute__((packed))
 /* Sizes are part of the protocol: fail the build if a struct changes. */
 _Static_assert(sizeof(proto_header_t) == 6, "header must be 6 bytes");
 _Static_assert(sizeof(proto_beacon_t) == 15, "BEACON must be 15 bytes");
-_Static_assert(sizeof(proto_cue_t) == 27, "CUE must be 27 bytes");
+_Static_assert(sizeof(proto_cue_t) == 23, "CUE must be 23 bytes");
 _Static_assert(sizeof(proto_status_t) == 14, "STATUS must be 14 bytes");
 
 /* Fill in a header with the magic byte and our conductor ID. */
