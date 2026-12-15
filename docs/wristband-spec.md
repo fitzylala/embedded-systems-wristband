@@ -80,21 +80,21 @@ Each wristband has one of two LED types: three PWM-driven LEDs (red, green, blue
 - LED long leg (anode) towards the resistor, short leg (flat edge) to the − rail.
 - Every ground jumper goes into the same column of the same rail.
 - Never use IO1/TXD or IO3/RXD (USB serial), strapping pins IO0, IO2, IO5, IO12, IO15, flash pins IO6-IO11, or input-only IO34-IO39.
-- Blue and green LEDs need about 3 V, so they run dim at 220 Ω from a 3.3 V pin; parallel resistors fix this. Colour balance is finished in software with per-channel gain.
+- Blue and green LEDs need about 3 V, so they run dim at 220 Ω from a 3.3 V pin; parallel resistors fix this.
 - The module's data line reuses IO25, so both board types use the same pin map and no extra GPIO is needed. Confirm on the DFRobot wiki that the module runs from 3.3 V supply and logic before wiring.
 
 **LED backends**
 
 The `leds` component has one interface (`leds_init()`, `leds_set_rgb(r, g, b)`, `leds_off()`) with two backends behind it. The rest of the firmware never knows which LED type a board has.
 
-| Backend | Driver | Pins | Colour correction |
+| Backend | Driver | Pins | Brightness |
 | --- | --- | --- | --- |
-| Discrete (default) | LEDC PWM, 3 channels | IO25, IO26, IO27 | Per-channel gain for dim green and blue |
-| Addressable module | RMT via Espressif's `led_strip` component | IO25 | Own gain and brightness limit (the module is much brighter) |
+| Discrete (default) | LEDC PWM, 3 channels | IO25, IO26, IO27 | Colour values go straight to PWM duty |
+| Addressable module | RMT via Espressif's `led_strip` component | IO25 | Brightness limit (the module is much brighter) |
 
 - Each board's LED type is chosen at build time by a Kconfig option (**Wristband project → LED type**, default discrete). Only the selected backend is used, and the choice guarantees exactly one, since both types use IO25.
 - The option only appears when the role is wristband; the conductor has no LEDs.
-- Cues carry logical colours; each backend applies its own correction so a ripple looks the same across mixed boards. Tune both against each other side by side.
+- Cues carry logical colours. Compare both types side by side and set the module's brightness limit so they look similar.
 - Only the render task updates the LEDs. An update to the module is a timed transfer, not a duty-cycle write, so it must not be called from an ISR.
 - Test cues on at least one board of each type before the demo.
 

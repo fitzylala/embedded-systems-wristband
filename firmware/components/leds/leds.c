@@ -26,32 +26,24 @@ static const char *TAG = "leds";
 #define PWM_RES LEDC_TIMER_10_BIT
 #define PWM_MAX_DUTY ((1 << 10) - 1)  /* 1023 */
 
-/* Per-channel gain in percent. Green and blue are dim from a 3.3 V pin, so
- * red is turned down to match them. Starting values: tune by eye until
- * white looks white. */
-#define GAIN_RED 60
-#define GAIN_GREEN 100
-#define GAIN_BLUE 100
-
 typedef struct
 {
     int pin;
     ledc_channel_t channel;
-    uint32_t gain;
 } led_channel_t;
 
 static const led_channel_t CHANNELS[3] = {
-    {PIN_RED, LEDC_CHANNEL_0, GAIN_RED},
-    {PIN_GREEN, LEDC_CHANNEL_1, GAIN_GREEN},
-    {PIN_BLUE, LEDC_CHANNEL_2, GAIN_BLUE},
+    {PIN_RED, LEDC_CHANNEL_0},
+    {PIN_GREEN, LEDC_CHANNEL_1},
+    {PIN_BLUE, LEDC_CHANNEL_2},
 };
 
 static bool initialised = false;
 
-/* Logical 0-255 value -> PWM duty, with the channel's gain applied. */
-static uint32_t to_duty(uint8_t value, uint32_t gain)
+/* Logical 0-255 value -> PWM duty. */
+static uint32_t to_duty(uint8_t value)
 {
-    return (uint32_t)value * gain * PWM_MAX_DUTY / (255 * 100);
+    return (uint32_t)value * PWM_MAX_DUTY / 255;
 }
 
 esp_err_t leds_init(void)
@@ -94,7 +86,7 @@ void leds_set_rgb(uint8_t r, uint8_t g, uint8_t b)
     const uint8_t values[3] = {r, g, b};
     for (int i = 0; i < 3; i++) {
         /* set_duty stages the new value; update_duty makes it take effect. */
-        ledc_set_duty(PWM_MODE, CHANNELS[i].channel, to_duty(values[i], CHANNELS[i].gain));
+        ledc_set_duty(PWM_MODE, CHANNELS[i].channel, to_duty(values[i]));
         ledc_update_duty(PWM_MODE, CHANNELS[i].channel);
     }
 }
