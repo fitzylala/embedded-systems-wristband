@@ -6,7 +6,7 @@ from tkinter import ttk
 # Colours
 BG, CARD, TEXT, DIM, STALE = "#16161d", "#23232d", "#eeeeee", "#8a8a99", "#55555f"
 BUTTON, BUTTON_HOVER, BORDER = "#34344a", "#44445e", "#4a4a5e"
-GOOD, WARN, BAD, ACCENT = "#6fdc8c", "#ffc861", "#ff7a7a", "#5b8def"
+GOOD, WARN, BAD = "#6fdc8c", "#ffc861", "#ff7a7a"
 STATE_COLOURS = {"IN": GOOD, "LEAVING": WARN, "OUT": BAD}
 
 
@@ -27,55 +27,10 @@ def row_height(fonts):
     return fonts["TkDefaultFont"].metrics("linespace") + 8
 
 
-def setup_tick_indicator(root, style, fonts):
-    """
-    Checkboxes: a filled box with a tick, instead of the theme's ☒ cross.
-
-    Returns {name: PhotoImage}. The caller must keep the dict: an image goes
-    blank when its PhotoImage object is garbage collected.
-    """
-    tick_imgs = {k: tk.PhotoImage(master=root) for k in
-                 ("off", "on", "off_dis", "on_dis")}
-    draw_ticks(tick_imgs, fonts)
-    style.element_create("Tick.indicator", "image", tick_imgs["off"],
-                         ("disabled", "selected", tick_imgs["on_dis"]),
-                         ("disabled", tick_imgs["off_dis"]),
-                         ("selected", tick_imgs["on"]),
-                         padding=(0, 0, 5, 0))
-    style.layout("Card.TCheckbutton", [("Checkbutton.padding", {"sticky": "nswe", "children": [
-        ("Tick.indicator", {"side": "left", "sticky": ""}),
-        ("Checkbutton.label", {"side": "left", "sticky": "nswe"})]})])
-    return tick_imgs
-
-
-def draw_ticks(tick_imgs, fonts):
-    """Draw the checkbox images at a size that matches the text."""
-    size = max(12, round(fonts["TkDefaultFont"].metrics("linespace") * 0.8))
-    thick = max(2, size // 7)
-    looks = {"off": (CARD, BORDER, None), "on": (ACCENT, ACCENT, TEXT),
-             "off_dis": (CARD, "#30303c", None), "on_dis": ("#30303c", "#30303c", STALE)}
-    tick = ((0.22, 0.52), (0.42, 0.72), (0.78, 0.30))  # a ✓ as two strokes
-    for key, (fill, edge, mark) in looks.items():
-        img = tick_imgs[key]
-        img.blank()
-        img.configure(width=size, height=size)
-        img.put(edge, to=(0, 0, size, size))
-        img.put(fill, to=(1, 1, size - 1, size - 1))
-        if not mark:
-            continue
-        for (x0, y0), (x1, y1) in zip(tick, tick[1:]):
-            steps = size * 2
-            for i in range(steps + 1):
-                x = round((x0 + (x1 - x0) * i / steps) * size - thick / 2)
-                y = round((y0 + (y1 - y0) * i / steps) * size - thick / 2)
-                img.put(mark, to=(x, y, x + thick, y + thick))
-
-
 def setup_style(root, fonts):
-    """Apply the dark theme. Returns (style, tick_imgs); the caller must keep tick_imgs."""
+    """Apply the dark theme."""
     style = ttk.Style(root)
     style.theme_use("clam")
-    tick_imgs = setup_tick_indicator(root, style, fonts)
     style.configure(".", background=BG, foreground=TEXT, fieldbackground=CARD)
     style.configure("TLabel", background=BG, foreground=TEXT)
     style.configure("Card.TFrame", background=CARD)
@@ -117,4 +72,3 @@ def setup_style(root, fonts):
     style.map("Treeview.Heading", background=[("active", BUTTON_HOVER)])
     style.configure("Vertical.TScrollbar", background=BUTTON, troughcolor=CARD,
                     bordercolor=CARD, arrowcolor=TEXT, lightcolor=BUTTON, darkcolor=BUTTON)
-    return style, tick_imgs

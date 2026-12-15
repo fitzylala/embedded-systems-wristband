@@ -39,7 +39,7 @@ class App(tk.Tk):
 
         # Keep these references: Tk drops fonts and images that are garbage collected.
         self.fonts = theme.setup_fonts(self)
-        self.style, self.tick_imgs = theme.setup_style(self, self.fonts)
+        theme.setup_style(self, self.fonts)
         boards = find_board_ports()
         self.conn_bar = ConnectionBar(
             self, port=boards[0] if boards else "", ports=list_ports(), dot_font=self.fonts["dot"],
