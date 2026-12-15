@@ -12,12 +12,10 @@ STATE_COLOURS = {"IN": GOOD, "LEAVING": WARN, "OUT": BAD}
 
 def setup_fonts(root):
     """
-    Return {name: Font}. Every font is a named font, so "Larger text" can resize
-    them all at once. The caller must keep the dict: Tk deletes a named font when
+    Return {name: Font}. The caller must keep the dict: Tk deletes a named font when
     its Font object is garbage collected.
     """
-    fonts = {name: tkfont.Font(root=root, name=name, exists=True) for name in
-             ("TkDefaultFont", "TkTextFont", "TkHeadingFont")}
+    fonts = {"TkDefaultFont": tkfont.Font(root=root, name="TkDefaultFont", exists=True)}
     fonts["title"] = tkfont.Font(root=root, family="Segoe UI", size=11, weight="bold")
     fonts["log"] = tkfont.Font(root=root, family="Consolas", size=9)
     fonts["dot"] = tkfont.Font(root=root, family="Segoe UI", size=13)
@@ -51,7 +49,7 @@ def setup_tick_indicator(root, style, fonts):
 
 
 def draw_ticks(tick_imgs, fonts):
-    """(Re)draw the checkbox images at a size that matches the current text."""
+    """Draw the checkbox images at a size that matches the text."""
     size = max(12, round(fonts["TkDefaultFont"].metrics("linespace") * 0.8))
     thick = max(2, size // 7)
     looks = {"off": (CARD, BORDER, None), "on": (ACCENT, ACCENT, TEXT),

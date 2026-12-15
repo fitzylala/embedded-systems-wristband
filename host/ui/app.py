@@ -11,7 +11,7 @@ Everything in this file runs on the Tk thread, driven by three `after` timers:
 import time
 import tkinter as tk
 
-from config import (BAND_STALE_S, HEARTBEAT_MS, LARGE_TEXT_FACTOR, POLL_MS, REFRESH_MS,
+from config import (BAND_STALE_S, HEARTBEAT_MS, POLL_MS, REFRESH_MS,
                     STATUS_TIMEOUT_S)
 from conductor_link import list_ports
 from connection import ConnectionManager, find_board_ports
@@ -39,14 +39,11 @@ class App(tk.Tk):
 
         # Keep these references: Tk drops fonts and images that are garbage collected.
         self.fonts = theme.setup_fonts(self)
-        self.base_font_sizes = {k: f.cget("size") for k, f in self.fonts.items()}
-        self.large_text = False
         self.style, self.tick_imgs = theme.setup_style(self, self.fonts)
         boards = find_board_ports()
         self.conn_bar = ConnectionBar(
             self, port=boards[0] if boards else "", ports=list_ports(), dot_font=self.fonts["dot"],
-            on_connect=self.toggle_connect, on_refresh=self.refresh_ports,
-            on_toggle_text=self.toggle_large_text)
+            on_connect=self.toggle_connect, on_refresh=self.refresh_ports)
         self.conn_bar.pack(fill="x")
         middle = tk.Frame(self, bg=BG)
         middle.pack(fill="x", pady=(10, 0))
@@ -69,16 +66,6 @@ class App(tk.Tk):
         self.after(REFRESH_MS, self._refresh)
         if boards:
             self.after(200, self._auto_connect, boards)
-
-    # =============================================================== layout
-    def toggle_large_text(self):
-        self.large_text = not self.large_text
-        factor = LARGE_TEXT_FACTOR if self.large_text else 1.0
-        for key, f in self.fonts.items():
-            f.configure(size=round(self.base_font_sizes[key] * factor))
-        self.style.configure("Treeview", rowheight=theme.row_height(self.fonts))
-        theme.draw_ticks(self.tick_imgs, self.fonts)
-        self.conn_bar.set_large_text(self.large_text)
 
     # ========================================================== connection
     def refresh_ports(self):

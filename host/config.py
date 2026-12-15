@@ -8,7 +8,6 @@ STATUS_TIMEOUT_S = 3.0         # no status this long: "conductor silent"
 ACK_TIMEOUT_S = 2.0            # no ack this long: "no ack"
 BAND_STALE_S = 10.0            # wristband row greyed after this long
 LOG_MAX_LINES = 500
-LARGE_TEXT_FACTOR = 1.35       # "Larger text" button, e.g. for a projector
 
 TX_POWER_RANGE = (2, 20)       # dBm
 LEAD_RANGE = (200, 10000)      # ms
