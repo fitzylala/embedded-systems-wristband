@@ -103,7 +103,6 @@ esp_err_t status_config_start(void)
     esp_err_t error = uart_driver_install(CONFIG_ESP_CONSOLE_UART_NUM, 256, 0, 0, NULL, 0);
     if (error != ESP_OK) return error;
     if (xTaskCreatePinnedToCore(status_task, "status", 4096, NULL, 2, NULL, 0) != pdPASS) {
-        uart_driver_delete(CONFIG_ESP_CONSOLE_UART_NUM);
         return ESP_ERR_NO_MEM;
     }
     ESP_LOGI(TAG, "commands: status, load on/off");

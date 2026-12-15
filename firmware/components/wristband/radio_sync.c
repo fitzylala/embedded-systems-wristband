@@ -8,6 +8,7 @@
 #include <inttypes.h>
 #include <string.h>
 
+#include "esp_check.h"
 #include "esp_log.h"
 #include "esp_now.h"
 #include "esp_random.h"
@@ -265,37 +266,13 @@ esp_err_t radio_sync_start(QueueHandle_t output_queue, TaskHandle_t output_task)
     cue_task_handle = output_task;
 
     rx_queue = xQueueCreate(RX_QUEUE_LENGTH, sizeof(received_packet_t));
-    if (rx_queue == NULL) return ESP_ERR_NO_MEM;
-
     status_requests = xQueueCreate(1, ESP_NOW_ETH_ALEN);
-    if (status_requests == NULL) {
-        vQueueDelete(rx_queue);
-        return ESP_ERR_NO_MEM;
-    }
-
-    TaskHandle_t status_task_handle;
-    if (xTaskCreatePinnedToCore(status_task, "band_status", 3072, NULL, 3,
-                                &status_task_handle, RADIO_TASK_CORE) != pdPASS) {
-        vQueueDelete(status_requests);
-        vQueueDelete(rx_queue);
-        return ESP_ERR_NO_MEM;
-    }
-
-    TaskHandle_t radio_task_handle;
-    if (xTaskCreatePinnedToCore(radio_task, "radio", RADIO_TASK_STACK, NULL,
-                                RADIO_TASK_PRIORITY, &radio_task_handle, RADIO_TASK_CORE) != pdPASS) {
-        vTaskDelete(status_task_handle);
-        vQueueDelete(status_requests);
-        vQueueDelete(rx_queue);
-        return ESP_ERR_NO_MEM;
-    }
-
-    esp_err_t error = esp_now_register_recv_cb(receive_callback);
-    if (error != ESP_OK) {
-        vTaskDelete(radio_task_handle);
-        vTaskDelete(status_task_handle);
-        vQueueDelete(status_requests);
-        vQueueDelete(rx_queue);
-    }
-    return error;
+    ESP_RETURN_ON_FALSE(rx_queue && status_requests, ESP_ERR_NO_MEM, TAG, "create queues");
+    ESP_RETURN_ON_FALSE(xTaskCreatePinnedToCore(status_task, "band_status", 3072, NULL, 3,
+                                                NULL, RADIO_TASK_CORE) == pdPASS,
+                        ESP_ERR_NO_MEM, TAG, "create status task");
+    ESP_RETURN_ON_FALSE(xTaskCreatePinnedToCore(radio_task, "radio", RADIO_TASK_STACK, NULL,
+                                                RADIO_TASK_PRIORITY, NULL, RADIO_TASK_CORE) == pdPASS,
+                        ESP_ERR_NO_MEM, TAG, "create radio task");
+    return esp_now_register_recv_cb(receive_callback);
 }

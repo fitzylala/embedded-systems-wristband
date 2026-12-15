@@ -94,15 +94,6 @@ void presence_record_beacon(int8_t rssi, int64_t received_at_us)
     xQueueOverwrite(rssi_mailbox, &sample);
 }
 
-void presence_stop(void)
-{
-    gptimer_stop(timer);
-    gptimer_disable(timer);
-    gptimer_del_timer(timer);
-    vTaskDelete(task_handle);
-    vQueueDelete(rssi_mailbox);
-}
-
 esp_err_t presence_start(void)
 {
     rssi_mailbox = xQueueCreate(1, sizeof(rssi_sample_t));
@@ -112,7 +103,6 @@ esp_err_t presence_start(void)
     if (xTaskCreatePinnedToCore(presence_task, "presence", PRESENCE_TASK_STACK, NULL,
                                 PRESENCE_TASK_PRIORITY, &task_handle,
                                 PRESENCE_TASK_CORE) != pdPASS) {
-        vQueueDelete(rssi_mailbox);
         return ESP_ERR_NO_MEM;
     }
 

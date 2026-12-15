@@ -201,35 +201,14 @@ esp_err_t wristband_start(void)
 
     cue_queue = xQueueCreate(CUE_QUEUE_LENGTH, sizeof(queued_cue_t));
     ESP_RETURN_ON_FALSE(cue_queue != NULL, ESP_ERR_NO_MEM, TAG, "create cue queue");
-    esp_err_t error = ESP_ERR_NO_MEM;
-
-    if (xTaskCreatePinnedToCore(cue_task, "cue", CUE_TASK_STACK, NULL,
-                                CUE_TASK_PRIORITY, &cue_task_handle, CUE_TASK_CORE) != pdPASS) {
-        goto delete_cue_queue;
-    }
-
-    error = presence_start();
-    if (error != ESP_OK) {
-        goto delete_cue_task;
-    }
-
-    error = radio_sync_start(cue_queue, cue_task_handle);
-    if (error != ESP_OK) {
-        goto stop_presence;
-    }
+    ESP_RETURN_ON_FALSE(xTaskCreatePinnedToCore(cue_task, "cue", CUE_TASK_STACK, NULL, CUE_TASK_PRIORITY,
+                                                &cue_task_handle, CUE_TASK_CORE) == pdPASS,
+                        ESP_ERR_NO_MEM, TAG, "create cue task");
+    ESP_RETURN_ON_ERROR(presence_start(), TAG, "start presence");
+    ESP_RETURN_ON_ERROR(radio_sync_start(cue_queue, cue_task_handle), TAG, "start radio sync");
 
     ESP_LOGI(TAG, "Listening for beacons and cues on channel %d", ESPNOW_CHANNEL);
     ESP_ERROR_CHECK(status_config_start());
     xTaskNotifyGive(cue_task_handle);
     return ESP_OK;
-
-    /* On failure, undo only the resources created so far. */
-stop_presence:
-    presence_stop();
-delete_cue_task:
-    vTaskDelete(cue_task_handle);
-delete_cue_queue:
-    vQueueDelete(cue_queue);
-    cue_queue = NULL;
-    return error;
 }
