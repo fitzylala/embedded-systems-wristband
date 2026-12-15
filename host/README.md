@@ -1,4 +1,4 @@
-i# Host app
+# Host app
 
 A laptop app that controls and monitors the **conductor** ESP32 over USB serial. The laptop never talks to the wristbands directly. It sees them through the reports the conductor forwards.
 
