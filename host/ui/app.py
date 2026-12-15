@@ -13,7 +13,7 @@ import tkinter as tk
 
 from config import (BAND_STALE_S, HEARTBEAT_MS, LARGE_TEXT_FACTOR, POLL_MS, REFRESH_MS,
                     STATUS_TIMEOUT_S)
-from conductor_link import PATTERNS, list_ports
+from conductor_link import list_ports
 from connection import ConnectionManager, find_board_ports
 from state import ConductorState, device_id
 from ui import theme
@@ -53,7 +53,7 @@ class App(tk.Tk):
         self.show_panel = ShowPanel(middle, on_start=self.send_start, on_stop=self.send_stop)
         self.show_panel.pack(side="left", fill="y", padx=(0, 10))
         self.cue_panel = CuePanel(
-            middle, patterns=PATTERNS, on_send_cue=self.send_cue,
+            middle, on_send_cue=self.send_cue,
             on_set_tx_power=self.send_tx_power,
             on_invalid=lambda text: self._log_event(text, "err"))
         self.cue_panel.pack(side="left", fill="both", expand=True)
@@ -206,8 +206,8 @@ class App(tk.Tk):
         if not self.connection.link:
             return
         cmd_id = self.connection.link.cue(**cue)
-        self._sent(cmd_id, f"cue {name}: {cue['pattern']} rgb{list(cue['rgb'])} "
-                           f"sections {cue['sections']}")
+        ripple = cue.get("ripple_delay_ms") or 0
+        self._sent(cmd_id, f"cue {name}: rgb{list(cue['rgb'])} ripple {ripple} ms")
 
     def send_tx_power(self, dbm):
         if self.connection.link:

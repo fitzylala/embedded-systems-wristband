@@ -2,7 +2,7 @@
 import tkinter as tk
 from tkinter import colorchooser, ttk
 
-from config import ALL_SECTIONS, LEAD_RANGE, PRESETS, TX_POWER_RANGE, U16_RANGE
+from config import LEAD_RANGE, PRESETS, TX_POWER_RANGE, U16_RANGE
 from ui.card import Card
 
 
@@ -11,14 +11,13 @@ class CuePanel(Card):
     Collects and checks what the user enters, and reports button clicks. It
     knows nothing about the serial link: the owner passes in callbacks.
 
-    patterns         pattern names to list
     on_send_cue      called with (name, cue) for a preset or a valid form; cue is
                      a dict of the arguments for ConductorLink.cue()
     on_set_tx_power  called with the power in dBm when Set is clicked
     on_invalid       called with a message when an input is wrong and nothing is sent
     """
 
-    def __init__(self, parent, *, patterns, on_send_cue, on_set_tx_power, on_invalid):
+    def __init__(self, parent, *, on_send_cue, on_set_tx_power, on_invalid):
         super().__init__(parent, "Cue")
         self._on_send_cue = on_send_cue
         self._on_set_tx_power = on_set_tx_power
@@ -26,14 +25,9 @@ class CuePanel(Card):
         self._rgb = (0, 0, 255)
         digits = (self.register(lambda s: s == "" or s.isdigit()), "%P")
 
-        # Row 0: pattern, colour, lead time
+        # Row 0: colour, lead time
         r0 = ttk.Frame(self.body, style="Card.TFrame")
         r0.pack(fill="x", pady=2)
-        ttk.Label(r0, text="Pattern", style="Card.TLabel").pack(side="left")
-        self._pattern_var = tk.StringVar(master=self, value="ripple")
-        pattern = ttk.Combobox(r0, textvariable=self._pattern_var, values=patterns,
-                               state="readonly", width=8)
-        pattern.pack(side="left", padx=(6, 14))
         ttk.Label(r0, text="Colour", style="Card.TLabel").pack(side="left")
         self._swatch = tk.Label(r0, width=3, bg=_hex(self._rgb), relief="flat")
         self._swatch.pack(side="left", padx=6)
@@ -46,23 +40,14 @@ class CuePanel(Card):
         lead.pack(side="left", padx=4)
         ttk.Label(r0, text="ms", style="Dim.TLabel").pack(side="left")
 
-        # Row 1: sections, ripple step, duration
+        # Row 1: ripple delay, duration
         r1 = ttk.Frame(self.body, style="Card.TFrame")
         r1.pack(fill="x", pady=2)
-        ttk.Label(r1, text="Sections", style="Card.TLabel").pack(side="left")
-        self._section_vars = []
-        checks = []
-        for n in ALL_SECTIONS:
-            v = tk.IntVar(master=self, value=1)
-            c = ttk.Checkbutton(r1, text=str(n), variable=v, style="Card.TCheckbutton")
-            c.pack(side="left", padx=(6, 0))
-            self._section_vars.append(v)
-            checks.append(c)
-        ttk.Label(r1, text="Step", style="Card.TLabel").pack(side="left", padx=(16, 0))
-        self._step_var = tk.StringVar(master=self, value="150")
-        step = ttk.Entry(r1, textvariable=self._step_var, width=6, validate="key",
-                         validatecommand=digits)
-        step.pack(side="left", padx=4)
+        ttk.Label(r1, text="Ripple", style="Card.TLabel").pack(side="left")
+        self._ripple_var = tk.StringVar(master=self, value="0")
+        ripple = ttk.Entry(r1, textvariable=self._ripple_var, width=6, validate="key",
+                           validatecommand=digits)
+        ripple.pack(side="left", padx=4)
         ttk.Label(r1, text="ms   Duration", style="Card.TLabel").pack(side="left")
         self._duration_var = tk.StringVar(master=self, value="1000")
         duration = ttk.Entry(r1, textvariable=self._duration_var, width=6, validate="key",
@@ -75,7 +60,7 @@ class CuePanel(Card):
         r2.pack(fill="x", pady=(4, 2))
         send = ttk.Button(r2, text="Send cue", command=self._send_form)
         send.pack(side="right")
-        ttk.Label(r2, text="Step and duration are optional: leave blank for the conductor's "
+        ttk.Label(r2, text="Ripple and duration are optional: leave blank for the conductor's "
                   "defaults.", style="Dim.TLabel").pack(side="left")
 
         # Row 3: presets
@@ -101,8 +86,7 @@ class CuePanel(Card):
         tx_set = ttk.Button(r4, text="Set", command=self._set_tx_power)
         tx_set.pack(side="left", padx=6)
 
-        self._controls = [pattern, pick, lead, *checks, step, duration, send, *presets,
-                          tx, tx_set]
+        self._controls = [pick, lead, ripple, duration, send, *presets, tx, tx_set]
 
     def set_enabled(self, enabled):
         """Enable or disable every input and button."""
@@ -112,12 +96,9 @@ class CuePanel(Card):
     def _send_form(self):
         """Send cue button: check the form, then report the cue or what is wrong."""
         try:
-            sections = [n for n, v in zip(ALL_SECTIONS, self._section_vars) if v.get()]
-            if not sections:
-                raise ValueError("pick at least one section")
-            cue = dict(pattern=self._pattern_var.get(), rgb=self._rgb, sections=sections,
+            cue = dict(rgb=self._rgb,
                        delay_ms=_read_int(self._lead_var, "lead", LEAD_RANGE),
-                       ripple_step_ms=_read_int(self._step_var, "step", U16_RANGE, True),
+                       ripple_delay_ms=_read_int(self._ripple_var, "ripple", U16_RANGE, True),
                        duration_ms=_read_int(self._duration_var, "duration", U16_RANGE, True))
         except ValueError as e:
             self._on_invalid(f"Cue not sent: {e}")

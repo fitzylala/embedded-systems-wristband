@@ -29,9 +29,8 @@ import serial.tools.list_ports
 
 BAUD = 115200
 
-# Light patterns and presence states, matching proto_pattern_t and
-# proto_presence_t in firmware/components/protocol/include/protocol.h.
-PATTERNS = ("off", "solid", "ripple")
+# Presence states, matching proto_presence_t in
+# firmware/components/protocol/include/protocol.h.
 STATES = ("IN", "LEAVING", "OUT")
 
 # ESP_LOG colours its output with ANSI escape codes such as "\x1b[0;32m".
@@ -177,36 +176,31 @@ class ConductorLink:
     def stop(self) -> int | None:
         return self._command("stop")
 
-    def cue(self, pattern: str, rgb, sections, delay_ms: int,
-            ripple_step_ms: int | None = None, duration_ms: int | None = None) -> int | None:
+    def cue(self, rgb, delay_ms: int, ripple_delay_ms: int | None = None,
+            duration_ms: int | None = None) -> int | None:
         """
-        Ask the conductor to broadcast a light cue.
+        Ask the conductor to broadcast a light cue: show a colour at a set time.
 
-        pattern   one of PATTERNS
-        rgb       (r, g, b), each 0-255
-        sections  section numbers that play it, counted from 0 (bit n of section_mask)
-        delay_ms  lead time: the cue plays this long after the conductor receives it
-        ripple_step_ms, duration_ms  optional; the conductor uses its defaults if omitted
+        rgb              (r, g, b), each 0-255
+        delay_ms         lead time: the cue plays this long after the conductor receives it
+        ripple_delay_ms  optional; spread of start times from the wristband nearest the
+                         conductor to the farthest. 0 means everyone starts together
+        duration_ms      optional; how long the colour shows. 0 turns the lights off
+        The conductor uses its defaults for anything left out.
         """
-        if pattern not in PATTERNS:
-            raise ValueError(f"unknown pattern {pattern!r}")
         if len(rgb) != 3 or any(not isinstance(c, int) or not 0 <= c <= 255 for c in rgb):
             raise ValueError("rgb must have three values from 0 to 255")
-        if not sections or any(not isinstance(s, int) or not 0 <= s <= 31 for s in sections):
-            raise ValueError("sections must contain values from 0 to 31")
         if not isinstance(delay_ms, int) or not 200 <= delay_ms <= 10000:
             raise ValueError("delay_ms must be 200 to 10000")
-        for value in (ripple_step_ms, duration_ms):
+        for value in (ripple_delay_ms, duration_ms):
             if value is not None and (not isinstance(value, int) or not 0 <= value <= 65535):
-                raise ValueError("step and duration must be 0 to 65535")
+                raise ValueError("ripple delay and duration must be 0 to 65535")
         fields = {
-            "pattern": pattern,
             "rgb": [int(c) for c in rgb],
-            "sections": sorted(set(int(s) for s in sections)),
             "delay_ms": int(delay_ms),
         }
-        if ripple_step_ms is not None:
-            fields["ripple_step_ms"] = int(ripple_step_ms)
+        if ripple_delay_ms is not None:
+            fields["ripple_delay_ms"] = int(ripple_delay_ms)
         if duration_ms is not None:
             fields["duration_ms"] = int(duration_ms)
         return self._command("cue", **fields)
