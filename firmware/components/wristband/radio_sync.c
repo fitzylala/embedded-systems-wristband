@@ -175,7 +175,7 @@ static void handle_beacon(const received_packet_t *packet, radio_state_t *state)
     xTaskNotifyGive(cue_task_handle);
     state->beacon_count++;
 
-    if (beacon.flags & BEACON_FLAG_STATUS_REQ) {
+    if (beacon.reply_flag) {
         /* Only the newest request matters if the status worker is busy. */
         xQueueOverwrite(status_requests, packet->sender);
     }

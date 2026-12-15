@@ -22,9 +22,6 @@
 /* Identifies our conductor, so other teams' packets are ignored. */
 #define PROTO_CONDUCTOR_ID 0x4447
 
-/* Beacon flags */
-#define BEACON_FLAG_STATUS_REQ 0x01 /* bit 0: wristbands reply with STATUS */
-
 typedef enum
 {
     PKT_BEACON = 1,
@@ -62,7 +59,7 @@ typedef struct __attribute__((packed))
 {
     proto_header_t hdr;
     uint64_t conductor_time_us; /* conductor esp_timer_get_time() at send */
-    uint8_t flags;              /* BEACON_FLAG_* */
+    uint8_t reply_flag;         /* 1 = wristbands reply with STATUS, 0 = no reply */
 } proto_beacon_t;
 
 /* Conductor -> all, sent 3-5 times. "Do this at target_time_us." */

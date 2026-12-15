@@ -87,7 +87,7 @@ static void broadcaster_task(void *arg)
             proto_beacon_t beacon;
             proto_header_init(&beacon.hdr, PKT_BEACON, seq++);
             beacon.conductor_time_us = (uint64_t)esp_timer_get_time();
-            beacon.flags = (++beacon_number % 10 == 0) ? BEACON_FLAG_STATUS_REQ : 0;
+            beacon.reply_flag = (++beacon_number % 10 == 0) ? 1 : 0;
             if (esp_now_send(broadcast_mac, (const uint8_t *)&beacon, sizeof(beacon)) == ESP_OK) {
                 portENTER_CRITICAL(&counter_lock); beacons_sent++; portEXIT_CRITICAL(&counter_lock);
             } else {
