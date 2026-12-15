@@ -93,8 +93,8 @@ typedef struct {
  * signal from the conductor, the longer. */
 static uint64_t ripple_delay_us(uint16_t ripple_delay_ms)
 {
-    int32_t span_db = RIPPLE_RSSI_NEAR_DBM - RIPPLE_RSSI_FAR_DBM;
-    int32_t weaker_db = RIPPLE_RSSI_NEAR_DBM - presence_get_status().rssi;
+    int32_t span_db = RIPPLE_NO_DELAY_DBM - RIPPLE_FULL_DELAY_DBM;
+    int32_t weaker_db = RIPPLE_NO_DELAY_DBM - presence_get_status().rssi;
     if (weaker_db < 0) weaker_db = 0;
     if (weaker_db > span_db) weaker_db = span_db;
     return (uint64_t)ripple_delay_ms * 1000 * (uint64_t)weaker_db / (uint64_t)span_db;

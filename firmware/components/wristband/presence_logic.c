@@ -1,14 +1,13 @@
 /*
  * Decides whether the wristband is IN, LEAVING or OUT of range.
  * It smooths signal strength and uses time limits to avoid quick state changes.
- * The thresholds are starting values and still need testing on the boards.
+ * The thresholds (in wb_config.h) are starting values and still need testing on the boards.
  */
 #include "presence_logic.h"
+#include "wb_config.h"
 
 /* Initial values from the project spec; calibrate on the actual boards. */
 #define RSSI_MISSING_DBM (-100)
-#define RSSI_ENTER_DBM (-60)
-#define RSSI_LEAVE_DBM (-75)
 #define THRESHOLD_HOLD_US 1000000LL
 #define BEACON_TIMEOUT_US 2000000LL
 #define LEAVING_GRACE_US 3000000LL
@@ -49,14 +48,14 @@ bool presence_logic_update(presence_logic_t *presence, bool got_beacon, int8_t r
     proto_presence_t previous = presence->state;
     switch (presence->state) {
     case PRESENCE_OUT:
-        if (held_for_one_second(presence->filtered_rssi > RSSI_ENTER_DBM,
+        if (held_for_one_second(presence->filtered_rssi > PRESENCE_JOIN_ABOVE_DBM,
                                 now_us, &presence->threshold_since_us)) {
             presence->state = PRESENCE_IN;
         }
         break;
 
     case PRESENCE_IN:
-        if (held_for_one_second(presence->filtered_rssi < RSSI_LEAVE_DBM,
+        if (held_for_one_second(presence->filtered_rssi < PRESENCE_LEAVE_BELOW_DBM,
                                 now_us, &presence->threshold_since_us) ||
             (presence->last_beacon_us >= 0 &&
              now_us - presence->last_beacon_us >= BEACON_TIMEOUT_US)) {
@@ -66,7 +65,7 @@ bool presence_logic_update(presence_logic_t *presence, bool got_beacon, int8_t r
         break;
 
     case PRESENCE_LEAVING:
-        if (presence->filtered_rssi > RSSI_ENTER_DBM) {
+        if (presence->filtered_rssi > PRESENCE_JOIN_ABOVE_DBM) {
             presence->state = PRESENCE_IN;
         } else if (now_us - presence->leaving_since_us >= LEAVING_GRACE_US) {
             presence->state = PRESENCE_OUT;

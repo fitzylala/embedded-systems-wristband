@@ -103,7 +103,7 @@ timing logic; they do not replace an ESP-IDF build or a hardware test.
 To check the presence state transitions, run:
 
 ```powershell
-gcc -std=c11 -Wall -Wextra -Werror -I components/wristband -I components/protocol/include tests/test_presence.c components/wristband/presence_logic.c -o "$env:TEMP\wristband-presence-tests.exe"
+gcc -std=c11 -Wall -Wextra -Werror -I components/wristband -I components/protocol/include -I components/config/include tests/test_presence.c components/wristband/presence_logic.c -o "$env:TEMP\wristband-presence-tests.exe"
 & "$env:TEMP\wristband-presence-tests.exe"
 ```
 
@@ -130,7 +130,7 @@ gcc -std=c11 -Wall -Wextra -Werror -I components/conductor -I components/protoco
 5. Walk a band away and back to check presence and calibrate RSSI thresholds;
    test while sending serial traffic and monitor beacon timing and lost status.
    Type `status` at known distances to read the RSSI, then set
-   `RIPPLE_RSSI_NEAR_DBM` and `RIPPLE_RSSI_FAR_DBM` in `components/config/include/wb_config.h` so the ripple
+   `RIPPLE_NO_DELAY_DBM` and `RIPPLE_FULL_DELAY_DBM` in `components/config/include/wb_config.h` so the ripple
    spans the real range of your venue.
 
 Builds and computer tests cannot establish radio delivery, timing accuracy,
