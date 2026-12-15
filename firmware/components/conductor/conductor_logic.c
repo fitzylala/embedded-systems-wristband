@@ -42,12 +42,12 @@ static const char *parse_cue(const cJSON *root, host_command_t *command)
     if (!integer(cJSON_GetObjectItemCaseSensitive(root, "delay_ms"), 200, 10000, &value))
         return "delay_ms must be 200-10000";
     command->delay_ms = value;
-    command->cue.ripple_step_ms = 150;
+    command->cue.ripple_delay_ms = 0;
     command->cue.duration_ms = 1000;
-    const cJSON *item = cJSON_GetObjectItemCaseSensitive(root, "ripple_step_ms");
+    const cJSON *item = cJSON_GetObjectItemCaseSensitive(root, "ripple_delay_ms");
     if (item) {
-        if (!integer(item, 0, UINT16_MAX, &value)) return "invalid ripple_step_ms";
-        command->cue.ripple_step_ms = value;
+        if (!integer(item, 0, UINT16_MAX, &value)) return "invalid ripple_delay_ms";
+        command->cue.ripple_delay_ms = value;
     }
     item = cJSON_GetObjectItemCaseSensitive(root, "duration_ms");
     if (item) {

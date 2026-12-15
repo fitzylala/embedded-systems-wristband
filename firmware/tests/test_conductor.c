@@ -96,7 +96,7 @@ int main(void)
     assert(host_command_parse(valid, &command) == NULL);
     assert(command.has_id && command.id == 7 && command.type == COMMAND_CUE);
     assert(command.cue.g == 128);
-    assert(command.delay_ms == 200 && command.cue.duration_ms == 1000 && command.cue.ripple_step_ms == 150);
+    assert(command.delay_ms == 200 && command.cue.duration_ms == 1000 && command.cue.ripple_delay_ms == 0);
     assert(host_prepare_cue(&command.cue, 9, 200, 123456, 1));
     assert(command.cue.cue_id == 9 && command.cue.target_time_us == 323456);
     assert(!host_prepare_cue(&command.cue, 9, 200, 123456, 2));
