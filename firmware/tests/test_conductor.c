@@ -23,9 +23,70 @@ static void test_show_state(void)
     assert(!state.running && !state.fallback);
 }
 
+static void test_band_list(void)
+{
+    band_list_t list = {0};
+    proto_status_t a = {.device_id = 0xa3f2, .state = PRESENCE_OUT};
+    proto_status_t b = {.device_id = 0xb001, .state = PRESENCE_IN};
+    uint16_t id = 0;
+    assert(!band_list_remove_quiet(&list, BAND_QUIET_US, &id));
+    assert(band_list_update(&list, &a, 1000));
+    assert(band_list_update(&list, &b, 2000));
+    assert(!band_list_update(&list, &a, 3000));
+    a.state = PRESENCE_IN;
+    assert(band_list_update(&list, &a, 4000) && list.count == 2);
+    assert(!band_list_remove_quiet(&list, 1999 + BAND_QUIET_US, &id));
+    assert(band_list_remove_quiet(&list, 2000 + BAND_QUIET_US, &id) && id == 0xb001);
+    assert(!band_list_remove_quiet(&list, 2000 + BAND_QUIET_US, &id) && list.count == 1);
+    assert(band_list_remove_quiet(&list, 4000 + BAND_QUIET_US, &id) && id == 0xa3f2);
+    assert(list.count == 0);
+    for (unsigned i = 0; i < MAX_BANDS; i++) {
+        a.device_id = (uint16_t)i;
+        assert(band_list_update(&list, &a, 0));
+    }
+    a.device_id = MAX_BANDS;
+    assert(!band_list_update(&list, &a, 0) && list.count == MAX_BANDS);
+}
+
+static void test_event_line(void)
+{
+    event_line_t line = {0};
+    event_line_add(&line, "Cue #%u %s", 9999u, lcd_pattern_name(PATTERN_RIPPLE));
+    assert(strcmp(event_line_text(&line, 0), "Cue #9999 RIPPLE") == 0);
+    event_line_add(&line, "Band %04X %s", 0xA3F2u, lcd_presence_name(PRESENCE_LEAVING));
+    assert(strcmp(event_line_text(&line, 0), "Band A3F2 LEAVE") == 0);
+
+    /* A warning hides newer events for 3 s, but not a newer warning. */
+    event_line_warn(&line, 1000, "! Cue failed");
+    event_line_add(&line, "Show started");
+    assert(strcmp(event_line_text(&line, 999 + WARNING_HOLD_US), "! Cue failed") == 0);
+    assert(strcmp(event_line_text(&line, 1000 + WARNING_HOLD_US), "Show started") == 0);
+    event_line_warn(&line, 1000, "! Cue failed");
+    event_line_warn(&line, 2000, "! #%u refused", 7u);
+    assert(strcmp(event_line_text(&line, 2000), "! #7 refused") == 0);
+    /* With no newer event, the warning stays. */
+    assert(strcmp(event_line_text(&line, 100 * WARNING_HOLD_US), "! #7 refused") == 0);
+
+    /* Text that is too long is cut to the LCD's width. */
+    event_line_add(&line, "%s", "12345678901234567890");
+    assert(strcmp(event_line_text(&line, 100 * WARNING_HOLD_US), "1234567890123456") == 0);
+}
+
+static void test_lcd_status(void)
+{
+    char text[LCD_TEXT_SIZE];
+    lcd_format_status(text, true, true, 2);
+    assert(strcmp(text, "RUN Host:OK B:2") == 0);
+    lcd_format_status(text, false, false, MAX_BANDS);
+    assert(strcmp(text, "OFF Host:-- B:32") == 0);
+}
+
 int main(void)
 {
     test_show_state();
+    test_band_list();
+    test_event_line();
+    test_lcd_status();
     host_command_t command;
     const char *valid = "{\"id\":7,\"cmd\":\"cue\",\"pattern\":\"ripple\","
                         "\"rgb\":[0,128,255],\"sections\":[0,31],\"delay_ms\":200}";
