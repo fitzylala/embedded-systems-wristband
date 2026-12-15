@@ -11,8 +11,7 @@
  * Rules:
  *  - Only the render task calls these functions, so there is no locking.
  *  - Never call them from an ISR.
- *  - Colours are logical 0-255 values; the backend applies its own
- *    colour correction.
+ *  - Colours are 0-255 values.
  */
 
 /* Set up the LED hardware and turn the LED off. Call once at boot. */

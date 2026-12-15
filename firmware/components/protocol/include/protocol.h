@@ -59,7 +59,7 @@ typedef struct __attribute__((packed))
     proto_header_t hdr;
     uint16_t cue_id;         /* same for every repeat, used to de-duplicate */
     uint64_t target_time_us; /* in conductor time */
-    uint8_t r, g, b;         /* logical colour, before per-backend correction */
+    uint8_t r, g, b;         /* colour, 0-255 each */
     uint16_t ripple_delay_ms; /* spread of start times, nearest to farthest wristband; 0 = no ripple */
     uint16_t duration_ms;
 } proto_cue_t;
