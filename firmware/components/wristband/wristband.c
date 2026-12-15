@@ -216,7 +216,7 @@ esp_err_t wristband_start(void)
         goto delete_cue_task;
     }
 
-    error = radio_sync_start(cue_queue, cue_task_handle, wristband_section);
+    error = radio_sync_start(cue_queue, cue_task_handle);
     if (error != ESP_OK) {
         goto stop_presence;
     }

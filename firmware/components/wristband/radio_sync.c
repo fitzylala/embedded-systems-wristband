@@ -44,7 +44,6 @@ static QueueHandle_t rx_queue;
 static QueueHandle_t cue_queue;
 static QueueHandle_t status_requests;
 static TaskHandle_t cue_task_handle;
-static uint8_t wristband_section;
 static portMUX_TYPE clock_lock = portMUX_INITIALIZER_UNLOCKED;
 static clock_snapshot_t shared_clock;
 
@@ -239,11 +238,10 @@ static void radio_task(void *arg)
     }
 }
 
-esp_err_t radio_sync_start(QueueHandle_t output_queue, TaskHandle_t output_task, uint8_t section)
+esp_err_t radio_sync_start(QueueHandle_t output_queue, TaskHandle_t output_task)
 {
     cue_queue = output_queue;
     cue_task_handle = output_task;
-    wristband_section = section;
 
     rx_queue = xQueueCreate(RX_QUEUE_LENGTH, sizeof(received_packet_t));
     if (rx_queue == NULL) return ESP_ERR_NO_MEM;

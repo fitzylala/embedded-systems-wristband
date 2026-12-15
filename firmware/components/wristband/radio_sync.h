@@ -23,5 +23,5 @@ typedef struct {
 } clock_snapshot_t;
 
 /* Start receiving and send accepted cues to the cue task. */
-esp_err_t radio_sync_start(QueueHandle_t cue_queue, TaskHandle_t cue_task, uint8_t section);
+esp_err_t radio_sync_start(QueueHandle_t cue_queue, TaskHandle_t cue_task);
 clock_snapshot_t radio_sync_read_clock(void);
