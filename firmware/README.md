@@ -31,7 +31,7 @@ also sends an off cue, but cannot cancel cues already scheduled on a band.
 The sequence is a placeholder for the lead to confirm.
 
 See the host README for the JSON interface, cue lead times, acknowledgement
-meaning, supported patterns, status field limits and transmit-power units.
+meaning, status field limits and transmit-power units.
 
 The conductor code has two parts: `conductor.c` handles the timer, radio and
 serial tasks; `conductor_logic.c` handles command validation, cue preparation,
@@ -59,8 +59,8 @@ The LCD and the ESP32 must share GND.
 - **Top line:** for example `RUN Host:OK B:2`. `RUN` or `OFF` is the built-in show,
   `Host` is the laptop (`--` if not connected), and `B` is how many wristbands have
   reported in the last 10 seconds.
-- **Bottom line:** the newest event, such as `Cue #5 RIPPLE` (numbered as in the host
-  app's log), `Host lost` or `Band A3F2 IN`. Warnings start with `!` and stay for
+- **Bottom line:** the newest event, such as `Cue #5` (numbered as in the host
+  app's log), `Host lost` or `Band A3F2 IN` (the last two bytes of the wristband's MAC address). Warnings start with `!` and stay for
   at least 3 seconds unless a newer warning replaces them. The built-in show's
   own cues are not listed.
 
@@ -68,7 +68,7 @@ The full log still goes over USB.
 
 ## Wristband code map
 
-- `radio_sync.c`: receives packets, updates the clock, and queues cues.
+- `radio_sync.c`: receives packets, updates the clock, delays ripple cues by signal strength, and queues cues.
 - `wristband.c`: starts the wristband and runs scheduled cues.
 - `cue_schedule.c`: stores cues and checks when they are due.
 - `presence.c`: uses a timer and task to read signal strength; `presence_logic.c`
@@ -117,11 +117,11 @@ gcc -std=c11 -Wall -Wextra -Werror -I components/conductor -I components/protoco
 
 ## Hardware check
 
-1. Flash one conductor and at least two wristbands; configure different band
-   sections and allow them to enter the IN state near the conductor.
+1. Flash one conductor and at least two wristbands and allow them to enter the
+   IN state near the conductor.
 2. Connect the host app. Check status and distinct band rows, then send off,
-   solid and ripple cues to selected sections. Check that unselected bands do
-   not change and that each repeated cue is applied once.
+   solid and ripple cues. In a ripple, check that the wristband nearer the
+   conductor lights first, and that each repeated cue is applied once.
 3. Use IO13 and a logic analyser to measure application skew. Test both LED
    types if available; IO13 does not measure the physical LED output.
 4. Test Start, Stop, malformed commands, busy cue queues and TX power changes.
@@ -129,6 +129,9 @@ gcc -std=c11 -Wall -Wextra -Werror -I components/conductor -I components/protoco
    the cable, power the conductor independently.
 5. Walk a band away and back to check presence and calibrate RSSI thresholds;
    test while sending serial traffic and monitor beacon timing and lost status.
+   Type `status` at known distances to read the RSSI, then set
+   `RIPPLE_RSSI_NEAR_DBM` and `RIPPLE_RSSI_FAR_DBM` in `radio_sync.c` so the ripple
+   spans the real range of your venue.
 
 Builds and computer tests cannot establish radio delivery, timing accuracy,
 RSSI thresholds, power calibration or actual LED behaviour.

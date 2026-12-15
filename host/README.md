@@ -21,7 +21,7 @@ On startup the app connects to the conductor by itself. If several boards are pl
 | File | Contents |
 | --- | --- |
 | `host_app.py` | Run this. It only starts the app. |
-| `config.py` | Settings: timings, input ranges, number of sections and the cue presets. |
+| `config.py` | Settings: timings, input ranges and the cue presets. |
 | `conductor_link.py` | The serial connection and the JSON protocol. No UI code. |
 | `connection.py` | Connecting, disconnecting, noticing a dropped connection, retrying and heartbeats. No UI code. |
 | `state.py` | What the app knows about the conductor and wristbands, and what to log when it changes. No UI code. |
@@ -45,7 +45,7 @@ python -m unittest discover tests -v
 
 - **Connection bar:** port, Connect/Disconnect, and a status line: whether the conductor sees the laptop, and how long since the last message. If no `status` message arrives for 3 s it shows "conductor silent". **Larger text** (top right) makes everything bigger, e.g. for a projector.
 - **Show:** Start and Stop, plus the conductor's latest status (show state, whether it sees the host, beacons and cues sent). A note underneath explains blank or grey values (not connected, waiting for the first status, or out of date).
-- **Cue:** pattern, colour, lead time, sections, ripple step and duration, then Send cue. The preset buttons send ready-made cues in one click. TX power sets the conductor's transmit power, which sets how big the "venue" is for presence sensing.
+- **Cue:** colour, lead time, ripple delay and duration, then Send cue. The preset buttons send ready-made cues in one click. TX power sets the conductor's transmit power, which sets how big the "venue" is for presence sensing.
 - **Wristbands:** one row per wristband report: RSSI, presence state (IN green, LEAVING amber, OUT red), clock offset, missed frames and time since its last report. Rows go grey after 10 s without a report.
 - **Log:** commands sent, each marked ✓ when acked, ✗ with the reason if it failed, or "no ack" after 2 s or if the connection drops first. Acks show the round-trip time, from writing the command to receiving the ack, e.g. `✓ ok (12 ms)`. Changes are logged with a time as they happen: connection lost and back, conductor silent and back, show state, the conductor losing or regaining the host, and each wristband appearing, changing state (IN, LEAVING, OUT) or going quiet. Lines that are not protocol messages (`ESP_LOG` output) are hidden unless "show raw lines" is ticked.
 
@@ -73,7 +73,7 @@ Every command except `heartbeat` has an `id`, which counts up from 1 and restart
 | --- | --- |
 | Start the show | `{"id":1,"cmd":"start"}` |
 | Stop the show | `{"id":2,"cmd":"stop"}` |
-| Light cue | `{"id":3,"cmd":"cue","pattern":"ripple","rgb":[0,0,255],"sections":[0,1,2,3],"delay_ms":500,"ripple_step_ms":150,"duration_ms":1000}` |
+| Light cue | `{"id":3,"cmd":"cue","rgb":[0,0,255],"delay_ms":500,"ripple_delay_ms":1000,"duration_ms":1000}` |
 | Change a setting | `{"id":4,"cmd":"set","param":"tx_power","value":8}` |
 | Heartbeat (every 1 s, no ack) | `{"cmd":"heartbeat"}` |
 
@@ -81,12 +81,10 @@ Cue fields:
 
 | Field | Meaning |
 | --- | --- |
-| `pattern` | `off`, `solid` or `ripple`. Flash is not implemented and is rejected |
 | `rgb` | Logical colour, each 0-255, before each LED backend's own correction |
-| `sections` | Section numbers that play the cue, counted from 0. Section n is bit n of the CUE packet's `section_mask`. In a ripple, section n starts `n × ripple_step_ms` later |
 | `delay_ms` | Lead time in milliseconds (200-10,000): the target is this far after the conductor receives the command |
-| `ripple_step_ms` | Optional. Delay per section for `ripple`; defaults to 150 ms |
-| `duration_ms` | Optional. How long the cue lasts; defaults to 1,000 ms |
+| `ripple_delay_ms` | Optional. Spread of start times, in ms, from the wristband nearest the conductor to the farthest, judged by signal strength. Defaults to 0: everyone starts together |
+| `duration_ms` | Optional. How long the colour shows; defaults to 1,000 ms. 0 turns the lights off |
 
 Settings:
 
@@ -99,18 +97,18 @@ Settings:
 | Message | When | Example |
 | --- | --- | --- |
 | `ack` | After each command with an `id` | `{"type":"ack","id":3,"ok":true}` |
-| `ack` (failed) | | `{"type":"ack","id":3,"ok":false,"error":"unknown pattern"}` |
+| `ack` (failed) | | `{"type":"ack","id":3,"ok":false,"error":"invalid rgb"}` |
 | `status` | Every 1 s, and straight away when the host reconnects | `{"type":"status","show":"running","host":true,"beacons_sent":1520,"cues_sent":42}` |
-| `band` | For each wristband STATUS reply received | `{"type":"band","dev":"A3F2","rssi":-58,"state":"IN","offset_us":140,"missed":0}` |
+| `band` | For each wristband STATUS reply received | `{"type":"band","dev":"A4CF1200A3F2","rssi":-58,"state":"IN","offset_us":140,"missed":0}` |
 
 - `host` is `false` when no heartbeat has arrived for 3 s.
-- `dev` is the wristband's 2-byte `device_id` as 4 hex digits.
+- `dev` is the wristband's MAC address as 12 hex digits: the sender address of its STATUS packet, which carries no ID of its own.
 - `state` is `IN`, `LEAVING` or `OUT` (`proto_presence_t`).
 
 ### Implementation notes
 
-The default show cycles through red, green and blue solid cues across all sections, changing colour every second. Start runs this loop; Stop stops issuing it and sends an off cue. A previously scheduled cue cannot be cancelled by the current radio protocol and may still run later. Confirm the demonstration sequence with the lead.
+The default show cycles through red, green and blue solid cues for every wristband, changing colour every second. Start runs this loop; Stop stops issuing it and sends an off cue (a cue with a duration of 0). A previously scheduled cue cannot be cancelled by the current radio protocol and may still run later. Confirm the demonstration sequence with the lead.
 
 An `ack` confirms that the command was accepted for broadcast, not that any wristband received or displayed it. A cue may be rejected when the broadcaster is busy. `beacons_sent` counts beacons accepted by ESP-NOW, and `cues_sent` counts cues whose first transmission was accepted. ESP-NOW broadcast provides no delivery confirmation. Requested TX power is in whole dBm; the radio may use a supported hardware power level near the request.
 
-A beacon requests status once per second. Replies are randomly delayed by up to 80 ms, so some may collide or be lost. Device IDs use the last two MAC bytes and can collide; they are suitable only for the small demo. Offset and missed-frame reports contain the low 32 and 16 bits respectively. The interface accepts sections 0-31, while the current window offers checkboxes for sections 0-3.
+A beacon requests status once per second. Replies are randomly delayed by up to 80 ms, so some may collide or be lost. Offset and missed-frame reports contain the low 32 and 16 bits respectively.

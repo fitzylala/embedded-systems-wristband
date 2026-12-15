@@ -4,7 +4,7 @@ Dec 10, 2026 · @Skye Fitzpatrick
 
 ## Overview
 
-We are building a scaled-down version of synchronised concert wristbands. A conductor ESP32 broadcasts timed light cues, and every wristband in range lights up in sync, including section-by-section ripples, so the crowd acts as one screen.
+We are building a scaled-down version of synchronised concert wristbands. A conductor ESP32 broadcasts timed light cues, and every wristband in range lights up in sync, including ripples that spread outward from the conductor, so the crowd acts as one screen.
 
 The project is for CS4447 Embedded Real-Time Systems (40% of the embedded systems subject, 16% of the module). It runs FreeRTOS on ESP-IDF on the Firebeetle-ESP32, written in C. The interview and demo are on Thursday 17 December 2026.
 
@@ -17,7 +17,7 @@ The project is for CS4447 Embedded Real-Time Systems (40% of the embedded system
 **What we will show in the demo**
 
 1. A laptop host app sends a cue; the conductor broadcasts it and 2-3 wristbands light up together.
-2. A ripple runs across the wristbands by section.
+2. A ripple spreads outward from the conductor: the wristbands nearest it light first.
 3. A wristband on battery power is walked out of the room and goes dark, then lights again on return.
 4. Logic analyser traces show the sync skew between two wristbands and that render deadlines hold while a low-priority task is overloaded.
 5. The laptop is unplugged and the show keeps running; on reconnect, status resumes.
@@ -109,7 +109,7 @@ The wristband runs four application tasks plus an optional load generator, one h
 | Render | 10 | Periodic, 20 ms (`vTaskDelayUntil`) | 1 | 3072 B | Draws each LED frame; starts cues when the synced clock reaches their time; obeys presence state; toggles debug pin IO4 |
 | Radio / sync | 8 | Event: `rx_queue` | 1 | 4096 B | Decodes packets; beacons update the clock offset and RSSI mailbox; cues are de-duplicated and queued for render |
 | Presence | 6 | Event: task notification from timer ISR, every 100 ms | 1 | 2048 B | Smooths RSSI, counts missed beacons, runs the IN / LEAVING / OUT state machine |
-| Status / config | 2 | Periodic, 1 s, plus serial commands | 0 or 1 | 4096 B | Commands in (set section/seat in NVS, query status, toggle load); status out (RSSI, offset, missed frames, state) |
+| Status / config | 2 | Periodic, 1 s, plus serial commands | 0 or 1 | 4096 B | Commands in (query status, toggle load); status out (RSSI, offset, missed frames, state) |
 | Load generator (test only) | 1 | Toggled by serial command | 1 | 2048 B | Burns CPU to prove render deadlines still hold under overload |
 
 ESP-IDF's own Wi-Fi task runs at priority 23 on core 0. Pinning our real-time tasks to core 1 leaves the radio stack on core 0 (the spec's stretch goal).
@@ -164,7 +164,7 @@ Cues say "do X at time T", not "do X now", so radio delay and lost packets do no
 2. The wristband stamps the receive time in the ESP-NOW callback and computes `offset = conductor_time - local_rx_time`.
 3. The radio/sync task smooths the offset over the last few beacons and rejects outliers.
 4. Each cue carries a target time in conductor time, set 200-500 ms in the future. The wristband converts it with `local_time = target - offset`.
-5. For a ripple, each wristband adds its own delay: `delay = section × ripple_step_ms`. The section is stored in NVS and set over serial.
+5. For a ripple, each wristband delays its own start by how far it is from the conductor, judged from its smoothed beacon RSSI: `delay = ripple_delay_ms × clamp((-10 - rssi) / 50, 0, 1)`. At -10 dBm or stronger there is no delay; at -60 dBm or weaker the wristband waits the full `ripple_delay_ms`. Nothing is configured or stored per wristband. The two limits are starting values and are tuned from the calibration walk.
 
 Target: skew between two wristbands under 1 ms, measured on the logic analyser. That is far below what the eye can see (around 10-20 ms).
 
@@ -197,7 +197,7 @@ The two thresholds (hysteresis) stop a wristband at the edge from flickering. Th
 2. Log RSSI over serial while walking a wristband from 0 to 10 m in an interview-sized room.
 3. Plot the readings and choose thresholds from them. The plot goes in the slides as design evidence.
 
-**Stretch: zone location.** A second beacon board lets each wristband compare the two signals and assign its own section automatically.
+**Stretch: zone location.** A second beacon board would let each wristband compare the two signals and place itself along a second direction, instead of only its distance from one conductor.
 
 ## Protocols
 
@@ -209,9 +209,11 @@ Every packet starts with a 6-byte header: `magic` (1 B), `type` (1 B), `conducto
 
 | Type | Direction | Fields after header | Size | Sent |
 | --- | --- | --- | --- | --- |
-| BEACON | Conductor → all | `conductor_time_us` (8 B), `flags` (1 B: bit 0 = status reply requested) | 15 B | Every 100 ms |
-| CUE | Conductor → all | `cue_id` (2 B), `target_time_us` (8 B), `pattern` (1 B), `r g b` (3 B), `section_mask` (4 B), `ripple_step_ms` (2 B), `duration_ms` (2 B) | 28 B | 3-5 repeats per cue |
-| STATUS | Wristband → conductor (unicast) | `device_id` (2 B), `rssi_f` (1 B, signed dBm), `state` (1 B), `offset_us` (4 B), `missed_frames` (2 B) | 16 B | Only when a beacon requests it |
+| BEACON | Conductor → all | `conductor_time_us` (8 B), `reply_flag` (1 B: 1 = status reply requested) | 15 B | Every 100 ms |
+| CUE | Conductor → all | `cue_id` (2 B), `target_time_us` (8 B), `r g b` (3 B), `ripple_delay_ms` (2 B), `duration_ms` (2 B) | 23 B | 3-5 repeats per cue |
+| STATUS | Wristband → conductor (unicast) | `rssi_f` (1 B, signed dBm), `state` (1 B), `offset_us` (4 B), `missed_frames` (2 B) | 14 B | Only when a beacon requests it |
+
+A cue has no pattern or section field. Every cue shows its colour from `target_time_us` for `duration_ms`, and every wristband in range plays it. A duration of 0 turns the lights off, no cue also means off, and a flash is a series of short cues. A wristband has no ID field in STATUS: the conductor identifies it by the MAC address the radio reports for the sender.
 
 At stadium scale, a beacon would request replies from a random \~1% of wristbands, so the conductor gets a sample of crowd health without thousands of replies at once.
 
@@ -221,7 +223,7 @@ Laptop to conductor:
 
 ```json
 {"id":12,"cmd":"start"}
-{"id":13,"cmd":"cue","pattern":"ripple","rgb":[0,0,255],"sections":[1,4],"delay_ms":500}
+{"id":13,"cmd":"cue","rgb":[0,0,255],"delay_ms":500,"ripple_delay_ms":1000}
 {"id":14,"cmd":"set","param":"tx_power","value":8}
 {"id":15,"cmd":"stop"}
 {"cmd":"heartbeat"}
@@ -296,7 +298,7 @@ Seven days remain before the interview on Thursday 17 December, so each mileston
 - [ ] Thu 10 Dec: all boards wired and passing the blink/PWM test; shared GitHub repo with the role switch
 - [ ] Fri 11 Dec: conductor broadcasts beacons; wristbands print beacon count and RSSI; host app sends and receives JSON lines
 - [ ] Sat 12 - Sun 13 Dec: clock sync and scheduled cues working; presence task with timer ISR; host can trigger a cue
-- [ ] Mon 14 Dec: ripple by section; status back-channel; calibration walk and final thresholds; disconnect handling
+- [ ] Mon 14 Dec: ripple by distance from the conductor; status back-channel; calibration walk and final thresholds; disconnect handling
 - [ ] Tue 15 Dec: timing traces captured; run-time stats and `idf.py size` recorded; overload test
 - [ ] Wed 16 Dec: code clean-up and comments; slides finished; full demo rehearsal; submission
 - [ ] Thu 17 Dec: interview (15 minutes: demo, code walk-through, questions)
