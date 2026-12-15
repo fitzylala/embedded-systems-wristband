@@ -133,10 +133,6 @@ static void cue_task(void *arg)
                 output.solid_active = false;
             }
             while (cue_schedule_pop_due(&schedule, now_us, clock.offset_us, &cue)) {
-                if (cue.pattern != PATTERN_OFF && cue.pattern != PATTERN_SOLID) {
-                    ESP_LOGW(TAG, "cue=%u: pattern not implemented", (unsigned)cue.cue_id);
-                    continue;
-                }
                 if (output.cue_applied && cue.target_time_us < output.last_target_us) {
                     ESP_LOGW(TAG, "cue=%u dropped: older than current cue", (unsigned)cue.cue_id);
                     continue;
@@ -146,20 +142,18 @@ static void cue_task(void *arg)
                 gpio_set_level(CUE_DEBUG_PIN, cue_debug_level);
                 output.cue_applied = true;
                 output.last_target_us = cue.target_time_us;
-                if (cue.pattern == PATTERN_OFF) {
+                /* Every cue shows its colour from its target time for its duration.
+                 * End time stays tied to the cue, even if it arrived late.
+                 * A cue with a duration of 0 ends at once, which turns the LED off. */
+                output.solid_end_us = cue.target_time_us + (uint64_t)cue.duration_ms * 1000;
+                if (cue_time_reached(output.solid_end_us, now_us, clock.offset_us)) {
                     output.solid_active = false;
                 } else {
-                    /* End time stays tied to the cue, even if it arrived late. */
-                    output.solid_end_us = cue.target_time_us + (uint64_t)cue.duration_ms * 1000;
-                    if (cue_time_reached(output.solid_end_us, now_us, clock.offset_us)) {
-                        output.solid_active = false;
-                    } else {
-                        output.r = cue.r;
-                        output.g = cue.g;
-                        output.b = cue.b;
-                        output.solid_active = true;
-                        colour_changed = true;
-                    }
+                    output.r = cue.r;
+                    output.g = cue.g;
+                    output.b = cue.b;
+                    output.solid_active = true;
+                    colour_changed = true;
                 }
             }
         }
