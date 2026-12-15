@@ -13,13 +13,8 @@ Each board is built as either the conductor or a wristband. The default is wrist
 3. For a wristband, also set **LED type** to **Discrete RGB LEDs** (default) or **Addressable RGB module**.
 4. Save, then build and flash.
 
-Each wristband has a **Wristband section** setting (0–31, default 0) in the
-same menu. A wristband only plays cues addressed to its section.
-
-In the serial monitor, type `status` to see the current section, presence,
-RSSI, clock offset and missed frames. Type `section 3` (using any number from 0 to 31) to
-save a new section, then restart the wristband to apply it. A saved section
-takes precedence over the SDK configuration setting.
+In the serial monitor, type `status` to see presence, RSSI, clock offset and
+missed frames.
 
 ## Conductor and laptop
 
@@ -78,7 +73,7 @@ The full log still goes over USB.
 - `cue_schedule.c`: stores cues and checks when they are due.
 - `presence.c`: uses a timer and task to read signal strength; `presence_logic.c`
   decides whether the wristband is in range.
-- `status_config.c`: handles serial commands, saved sections and the test load.
+- `status_config.c`: handles serial commands and the test load.
 
 ## Timing pins
 

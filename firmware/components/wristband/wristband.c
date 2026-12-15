@@ -189,9 +189,6 @@ static void cue_task(void *arg)
 
 esp_err_t wristband_start(void)
 {
-    uint8_t wristband_section;
-    ESP_RETURN_ON_ERROR(status_config_load(&wristband_section), TAG, "load section");
-
     const gpio_config_t debug_pin = {
         .pin_bit_mask = (1ULL << DEBUG_PIN) | (1ULL << CUE_DEBUG_PIN),
         .mode = GPIO_MODE_OUTPUT,
@@ -222,8 +219,7 @@ esp_err_t wristband_start(void)
     }
 
     ESP_LOGI(TAG, "Listening for beacons and cues on channel %d", ESPNOW_CHANNEL);
-    ESP_LOGI(TAG, "Section: %u", (unsigned)wristband_section);
-    ESP_ERROR_CHECK(status_config_start(wristband_section));
+    ESP_ERROR_CHECK(status_config_start());
     xTaskNotifyGive(cue_task_handle);
     return ESP_OK;
 
