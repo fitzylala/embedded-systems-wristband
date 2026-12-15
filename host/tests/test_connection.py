@@ -303,15 +303,20 @@ class FindConductorTests(ConnectionTest):
         self.assertIs(self.conn.link, link)
         self.assertFalse(link.closed)
 
-    def test_port_picked_by_hand_is_kept_but_wristband_is_reported_once(self):
+    def test_port_picked_by_hand_that_is_a_wristband_is_closed_and_reported_once(self):
         self.connect()
+        link = self.conn.link
         for _ in range(3):
-            self.conn.link.events.put(self.WRISTBAND_LINE)
+            link.events.put(self.WRISTBAND_LINE)
         self.conn.poll()
         errors = [c for c in self.take_calls() if c[0] == "log"]
         self.assertEqual(len(errors), 1)
         self.assertIn("COM5 is a wristband", errors[0][1])
-        self.assertEqual(self.conn.port, "COM5")
+        self.assertTrue(link.closed)
+        self.assertIsNone(self.conn.link)
+        self.assertFalse(self.conn.want_connected)  # stops retrying; the port can be changed
+        self.poll_until(120.0)
+        self.assertEqual(self.tries, [])  # no retries
 
     def test_disconnect_stops_the_search(self):
         self.conn.find_conductor(["COM5", "COM6"])

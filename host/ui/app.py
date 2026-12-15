@@ -156,6 +156,8 @@ class App(tk.Tk):
         self.show_panel.set_hint(text)
 
     def _update_conn_label(self, now):
+        # The connection can stop by itself (e.g. the board is a wristband): unlock the port box.
+        self.conn_bar.set_connected(self.connection.want_connected)
         port = self.conn_bar.get_port()
         if not self.connection.want_connected:
             text, colour = "Not connected", DIM

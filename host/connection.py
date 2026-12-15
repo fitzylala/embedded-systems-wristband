@@ -145,7 +145,8 @@ class ConnectionManager:
             else:
                 self._on_raw(data)
                 if not self._identified and _WRISTBAND_LOG in data:
-                    self._not_the_conductor(f"{self.port} is a wristband, not the conductor")
+                    self._not_the_conductor(f"{self.port} is a wristband, not the conductor",
+                                            is_wristband=True)
 
     def _check_for_silence(self):
         """While looking for the conductor, give up on a board that sends no status."""
@@ -153,8 +154,9 @@ class ConnectionManager:
                 and self._clock() - self._opened_at > STATUS_TIMEOUT_S):
             self._not_the_conductor(f"{self.port} sent no conductor status")
 
-    def _not_the_conductor(self, reason):
-        """Move to the next board if there is one, otherwise say what to do."""
+    def _not_the_conductor(self, reason, is_wristband=False):
+        """Move to the next board if there is one, otherwise say what to do. A board that
+        is certainly a wristband is closed, so the port can be changed; a silent one is kept."""
         self._identified = True
         while self._other_ports:
             port = self._other_ports.pop(0)
@@ -170,6 +172,9 @@ class ConnectionManager:
             return
         self._on_log(f"{reason}. Pick another port, or flash a board with the Conductor role",
                      "err")
+        if is_wristband:
+            self.want_connected = False
+            self._drop()
 
     def _retry(self):
         try:
