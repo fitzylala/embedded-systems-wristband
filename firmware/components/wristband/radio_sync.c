@@ -93,9 +93,6 @@ static void handle_cue(const received_packet_t *packet, radio_state_t *state)
 {
     proto_cue_t cue;
     memcpy(&cue, packet->bytes, sizeof(cue));
-    if ((cue.section_mask & (UINT32_C(1) << wristband_section)) == 0) {
-        return;
-    }
     cue_key_t key = {cue.cue_id, cue.target_time_us};
     bool duplicate = false;
     for (size_t i = 0; i < state->recent_count; i++) {
