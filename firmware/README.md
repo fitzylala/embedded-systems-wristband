@@ -13,6 +13,20 @@ Each board is built as either the conductor or a wristband. The default is wrist
 3. For a wristband, also set **LED type** to **Discrete RGB LEDs** (default) or **Addressable RGB module**.
 4. Save, then build and flash.
 
+For one **DFRobot Gravity WS2812 digital RGB module (DFR0605)**, choose
+**Addressable RGB module** for the wristband. With power disconnected, wire:
+
+| Module pin | FireBeetle ESP32 pin |
+| --- | --- |
+| `-` | GND |
+| `+` | 3V3 |
+| `DI` | IO25 / D2 |
+
+Use the module's **DI** (data input), not DO. This connection needs no
+external LED resistors. The code controls one module and limits its maximum
+brightness to 25%; actual colours and brightness need checking on the board.
+Confirm the module model before wiring a different type.
+
 In the serial monitor, type `status` to see presence, RSSI, clock offset and
 missed frames.
 

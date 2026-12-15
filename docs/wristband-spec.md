@@ -81,7 +81,7 @@ Each wristband has one of two LED types: three PWM-driven LEDs (red, green, blue
 - Every ground jumper goes into the same column of the same rail.
 - Never use IO1/TXD or IO3/RXD (USB serial), strapping pins IO0, IO2, IO5, IO12, IO15, flash pins IO6-IO11, or input-only IO34-IO39.
 - Blue and green LEDs need about 3 V, so they run dim at 220 Ω from a 3.3 V pin; parallel resistors fix this.
-- The module's data line reuses IO25, so both board types use the same pin map and no extra GPIO is needed. Confirm on the DFRobot wiki that the module runs from 3.3 V supply and logic before wiring.
+- The DFRobot Gravity DFR0605 module accepts a 3.3 V supply and logic. Connect its DI (data input) to IO25, + to 3V3, and - to GND; its DO is for a subsequent module. Verify the model before wiring a different module.
 
 **LED backends**
 
@@ -90,7 +90,7 @@ The `leds` component has one interface (`leds_init()`, `leds_set_rgb(r, g, b)`, 
 | Backend | Driver | Pins | Brightness |
 | --- | --- | --- | --- |
 | Discrete (default) | LEDC PWM, 3 channels | IO25, IO26, IO27 | Colour values go straight to PWM duty |
-| Addressable module | RMT via Espressif's `led_strip` component | IO25 | Brightness limit (the module is much brighter) |
+| Addressable module | ESP-IDF RMT | IO25 | Brightness limited to 25%; tune on the hardware |
 
 - Each board's LED type is chosen at build time by a Kconfig option (**Wristband project → LED type**, default discrete). Only the selected backend is used, and the choice guarantees exactly one, since both types use IO25.
 - The option only appears when the role is wristband; the conductor has no LEDs.

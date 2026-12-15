@@ -36,8 +36,8 @@ menu "Wristband project"
         config WB_LED_MODULE
             bool "Addressable RGB module (WS2812)"
             help
-                DFRobot Gravity Digital RGB LED module, with its data pin on
-                IO25, driven by RMT.
+                One WS2812-compatible digital RGB module, such as the DFRobot
+                Gravity DFR0605, with data input on IO25, driven by RMT.
     endchoice
 
 endmenu
