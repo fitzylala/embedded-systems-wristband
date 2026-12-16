@@ -263,7 +263,7 @@ static void host_task(void *arg)
                 case COMMAND_STOP: {
                     /* A cue with a duration of 0 ends at once, which turns the LEDs off. */
                     proto_cue_t off = {.duration_ms = 0};
-                    if (!enqueue_cue(off, 200, received_at)) error = "cue queue full or busy";
+                    if (!enqueue_cue(off, 300, received_at)) error = "cue queue full or busy";
                     else show_state_set_running(&state, false);
                     break;
                 }
