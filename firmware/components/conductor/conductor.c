@@ -3,6 +3,7 @@
 #include <inttypes.h>
 #include <stdio.h>
 #include <string.h>
+#include "driver/gpio.h"
 #include "driver/gptimer.h"
 #include "driver/uart.h"
 #include "esp_check.h"
@@ -25,6 +26,7 @@ static const char *TAG = "conductor";
 #define LCD_PERIOD_US 100000
 #define LINE_SIZE 512
 #define QUEUE_LENGTH 8
+#define BEACON_DEBUG_PIN GPIO_NUM_4 /* toggles each beacon, for the logic analyser */
 
 static const uint8_t broadcast_mac[ESP_NOW_ETH_ALEN] = {0xff, 0xff, 0xff, 0xff, 0xff, 0xff};
 static QueueHandle_t cue_queue, status_queue, warning_queue;
@@ -80,10 +82,14 @@ static void broadcaster_task(void *arg)
     unsigned beacon_number = 0, remaining = 0;
     int64_t next_repeat = 0;
     proto_cue_t cue = {0};
+    bool debug_level = false;
+    ESP_ERROR_CHECK(gpio_set_direction(BEACON_DEBUG_PIN, GPIO_MODE_OUTPUT));
     start_beacon_timer();
     for (;;) {
         uint32_t ticks = ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(10));
         if (ticks) {
+            debug_level = !debug_level;
+            gpio_set_level(BEACON_DEBUG_PIN, debug_level);
             proto_beacon_t beacon;
             proto_header_init(&beacon.hdr, PKT_BEACON, seq++);
             beacon.conductor_time_us = (uint64_t)esp_timer_get_time();
