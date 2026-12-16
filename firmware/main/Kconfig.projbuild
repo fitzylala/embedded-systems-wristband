@@ -40,4 +40,16 @@ menu "Wristband project"
                 Gravity DFR0605, with data input on IO25, driven by RMT.
     endchoice
 
+    # CPU load measurement, commented out. See main.c.
+#     config WB_CPU_STATS
+#         bool "Print CPU load per task"
+#         default n
+#         select FREERTOS_USE_TRACE_FACILITY
+#         select FREERTOS_USE_STATS_FORMATTING_FUNCTIONS
+#         select FREERTOS_GENERATE_RUN_TIME_STATS
+#         help
+#             Print the FreeRTOS run-time stats over serial every 10 s. For
+#             measurement only: it briefly suspends the scheduler, so leave it
+#             off for timing tests and demos.
+
 endmenu
