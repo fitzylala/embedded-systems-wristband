@@ -4,8 +4,9 @@
  */
 #include "status_config.h"
 
-#include <stdbool.h>
 #include <inttypes.h>
+#include <stdbool.h>
+#include <stdio.h>
 #include <string.h>
 
 #include "driver/uart.h"
@@ -20,6 +21,29 @@
 
 static const char *TAG = "status";
 static TaskHandle_t load_task_handle;
+
+static void show_commands(void)
+{
+#if CONFIG_FREERTOS_GENERATE_RUN_TIME_STATS
+    ESP_LOGI(TAG, "commands: status, cpu, load on/off");
+#else
+    ESP_LOGI(TAG, "commands: status, load on/off");
+#endif
+}
+
+#if CONFIG_FREERTOS_GENERATE_RUN_TIME_STATS
+static void show_cpu(void)
+{
+    /* The FreeRTOS formatter does not accept a buffer length. */
+    static char stats[4096];
+    if (uxTaskGetNumberOfTasks() > 40) {
+        ESP_LOGE(TAG, "too many tasks for CPU statistics buffer");
+        return;
+    }
+    vTaskGetRunTimeStats(stats);
+    printf("Task             Runtime (us)  CPU since boot\n%s", stats);
+}
+#endif
 
 static void show_status(void)
 {
@@ -57,6 +81,10 @@ static void handle_command(char *line)
 {
     if (strcmp(line, "status") == 0) {
         show_status();
+#if CONFIG_FREERTOS_GENERATE_RUN_TIME_STATS
+    } else if (strcmp(line, "cpu") == 0) {
+        show_cpu();
+#endif
     } else if (strcmp(line, "load on") == 0 || strcmp(line, "load off") == 0) {
         bool enable = strcmp(line, "load on") == 0;
         if (enable && load_task_handle == NULL &&
@@ -69,7 +97,7 @@ static void handle_command(char *line)
         }
         ESP_LOGI(TAG, "load %s", enable ? "on" : "off");
     } else {
-        ESP_LOGI(TAG, "commands: status, load on/off");
+        show_commands();
     }
 }
 
@@ -105,6 +133,6 @@ esp_err_t status_config_start(void)
     if (xTaskCreatePinnedToCore(status_task, "status", 4096, NULL, 2, NULL, 0) != pdPASS) {
         return ESP_ERR_NO_MEM;
     }
-    ESP_LOGI(TAG, "commands: status, load on/off");
+    show_commands();
     return ESP_OK;
 }
