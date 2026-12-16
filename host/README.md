@@ -21,12 +21,12 @@ On startup the app connects to the conductor by itself. If several boards are pl
 | File | Contents |
 | --- | --- |
 | `host_app.py` | Run this. It only starts the app. |
-| `config.py` | Settings: timings, input ranges and the cue presets. |
+| `config.py` | Settings: timings, input ranges and demo presets. |
 | `conductor_link.py` | The serial connection and the JSON protocol. No UI code. |
 | `connection.py` | Connecting, disconnecting, noticing a dropped connection, retrying and heartbeats. No UI code. |
 | `state.py` | What the app knows about the conductor and wristbands, and what to log when it changes. No UI code. |
 | `ui/app.py` | The window. Passes clicks and messages between the panels, `connection.py` and `state.py`, and runs the timers. |
-| `ui/` (other files) | One file per panel (`connection_bar.py`, `show_panel.py`, `cue_panel.py`, `band_table.py`, `log_table.py`), plus `card.py` (the box most panels are drawn in) and `theme.py` (colours, fonts and styles). |
+| `ui/` (other files) | One file per panel (`connection_bar.py`, `cue_panel.py`, `preset_bar.py`, `band_table.py`, `log_table.py`), plus `card.py` (the box most panels are drawn in) and `theme.py` (colours, fonts and styles). |
 | `tests/` | Unit tests for `connection.py` and `state.py`. |
 
 `conductor_link.py` has two layers. `SerialTransport` only moves bytes over the USB port. `ConductorLink` handles the protocol and works with any transport that has `read`, `write` and `close`, so a Wi-Fi (TCP) transport could be added later without changing the UI.
@@ -44,8 +44,8 @@ python -m unittest discover tests -v
 ## The window
 
 - **Connection bar:** port, Connect/Disconnect, and a status line: whether the conductor sees the laptop, and how long since the last message. If no `status` message arrives for 3 s it shows "conductor silent".
-- **Show:** Start and Stop, plus the conductor's latest status (show state, whether it sees the host, beacons and cues sent). A note underneath explains blank or grey values (not connected, waiting for the first status, or out of date).
-- **Cue:** colour, lead time, ripple delay and duration, then Send cue. The preset buttons send ready-made cues in one click. TX power sets the conductor's transmit power, which sets how big the "venue" is for presence sensing.
+- **Demo presets:** the sidebar. A click replaces the cue rows with the preset's, sets Loop and sends it. The presets are listed in `config.py`.
+- **Cues:** one row per cue: colour, duration and ripple delay. **+ Add cue** adds a row and ✕ removes one. **Send** plays the rows in order, sending each when the one before has had its duration; the lead time applies to all of them. With **Loop** ticked it starts again after the last row until **Stop**, which also turns the lights off. Edits to the rows take effect at the next Send. TX power sets the conductor's transmit power, which sets how big the "venue" is for presence sensing.
 - **Wristbands:** one row per wristband report: RSSI, presence state (IN green, LEAVING amber, OUT red), clock offset, missed frames and time since its last report. Rows go grey after 10 s without a report.
 - **Log:** commands sent, each marked ✓ when acked, ✗ with the reason if it failed, or "no ack" after 2 s or if the connection drops first. Acks show the round-trip time, from writing the command to receiving the ack, e.g. `✓ ok (12 ms)`. Changes are logged with a time as they happen: connection lost and back, conductor silent and back, show state, the conductor losing or regaining the host, and each wristband appearing, changing state (IN, LEAVING, OUT) or going quiet. Lines that are not protocol messages (`ESP_LOG` output) are hidden unless "show raw lines" is ticked.
 

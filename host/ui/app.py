@@ -11,8 +11,7 @@ Everything in this file runs on the Tk thread, driven by three `after` timers:
 import time
 import tkinter as tk
 
-from config import (BAND_STALE_S, HEARTBEAT_MS, POLL_MS, REFRESH_MS,
-                    STATUS_TIMEOUT_S)
+from config import BAND_STALE_S, HEARTBEAT_MS, POLL_MS, REFRESH_MS, STATUS_TIMEOUT_S
 from conductor_link import list_ports
 from connection import ConnectionManager, find_board_ports
 from state import ConductorState, device_id
@@ -21,7 +20,7 @@ from ui.band_table import BandTable
 from ui.connection_bar import ConnectionBar
 from ui.cue_panel import CuePanel
 from ui.log_table import LogTable
-from ui.show_panel import ShowPanel
+from ui.preset_bar import PresetBar
 from ui.theme import BAD, BG, DIM, GOOD, WARN
 
 
@@ -30,7 +29,7 @@ class App(tk.Tk):
         super().__init__()
         self.title("Conductor control")
         self.configure(bg=BG, padx=16, pady=12)
-        self.minsize(820, 600)
+        self.minsize(1000, 600)
 
         self.connection = ConnectionManager(
             on_opened=self._on_opened, on_closed=self._on_closed, on_message=self._handle_msg,
@@ -45,15 +44,15 @@ class App(tk.Tk):
             self, port=boards[0] if boards else "", ports=list_ports(), dot_font=self.fonts["dot"],
             on_connect=self.toggle_connect, on_refresh=self.refresh_ports)
         self.conn_bar.pack(fill="x")
-        middle = tk.Frame(self, bg=BG)
-        middle.pack(fill="x", pady=(10, 0))
-        self.show_panel = ShowPanel(middle, on_start=self.send_start, on_stop=self.send_stop)
-        self.show_panel.pack(side="left", fill="y", padx=(0, 10))
+        # Packed before the other panels so that it takes the whole left side.
+        self.preset_bar = PresetBar(
+            self, on_preset=lambda rows, loop: self.cue_panel.load(rows, loop))
+        self.preset_bar.pack(side="left", fill="y", padx=(0, 10), pady=(10, 0))
         self.cue_panel = CuePanel(
-            middle, on_send_cue=self.send_cue,
+            self, on_send_cue=self.send_cue,
             on_set_tx_power=self.send_tx_power,
             on_invalid=lambda text: self._log_event(text, "err"))
-        self.cue_panel.pack(side="left", fill="both", expand=True)
+        self.cue_panel.pack(fill="x", pady=(10, 0))
         self.band_table = BandTable(self, empty_font=self.fonts["TkDefaultFont"])
         self.band_table.pack(fill="both", expand=True, pady=(10, 0))
         self.log_table = LogTable(self, font=self.fonts["log"])
@@ -95,12 +94,11 @@ class App(tk.Tk):
         """Show everything as stale."""
         self._show_log(self.conductor.disconnected())
         self._set_controls_enabled(False)
-        self.show_panel.set_stale()
         self.band_table.set_all_stale()
 
     def _set_controls_enabled(self, enabled):
-        self.show_panel.set_enabled(enabled)
         self.cue_panel.set_enabled(enabled)
+        self.preset_bar.set_enabled(enabled)
 
     # ========================================================= timer loops
     def _poll(self):
@@ -121,26 +119,11 @@ class App(tk.Tk):
     def _draw_times(self, now):
         """Redraw everything that changes with time, not just when a message arrives."""
         self._update_conn_label(now)
-        self._update_status_hint(now)
         for dev in self.band_table.devices():
             age = now - self.conductor.bands[dev].seen_at
             self.band_table.set_age(dev, age)
             if age > BAND_STALE_S or not self.connection.link:
                 self.band_table.set_stale(dev)
-
-    def _update_status_hint(self, now):
-        """Say why the Show values are blank or grey."""
-        if not self.connection.link:
-            text = ("Last known values" if self.conductor.last_status_at is not None else
-                    "Not connected" if not self.connection.want_connected else "Reconnecting…")
-        elif self.conductor.last_status_at is None:
-            text = "Waiting for the conductor's\nfirst status message"
-        elif self.conductor.since_status(now) > STATUS_TIMEOUT_S:
-            text = (f"No status for {self.conductor.since_status(now):.0f} s:\n"
-                    f"values may be out of date")
-        else:
-            text = ""
-        self.show_panel.set_hint(text)
 
     def _update_conn_label(self, now):
         # The connection can stop by itself (e.g. the board is a wristband): unlock the port box.
@@ -167,9 +150,7 @@ class App(tk.Tk):
         """Pass a message to the state, then draw what changed."""
         self._show_log(self.conductor.handle(msg, received_at))
         kind = msg.get("type")
-        if kind == "status":
-            self.show_panel.set_status(self.conductor.status)
-        elif kind == "band":
+        if kind == "band":
             dev = device_id(msg)
             band = self.conductor.bands[dev]
             self.band_table.show_report(dev, band.state, band.rssi, band.offset_us, band.missed)
@@ -182,14 +163,6 @@ class App(tk.Tk):
             return
         self.conductor.command_sent(cmd_id, time.monotonic())
         self.log_table.add_line(f"→ #{cmd_id} {summary}", ack_mark=cmd_id)
-
-    def send_start(self):
-        if self.connection.link:
-            self._sent(self.connection.link.start(), "start")
-
-    def send_stop(self):
-        if self.connection.link:
-            self._sent(self.connection.link.stop(), "stop")
 
     def send_cue(self, name, cue):
         if not self.connection.link:
